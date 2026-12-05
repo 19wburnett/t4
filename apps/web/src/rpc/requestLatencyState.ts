@@ -33,12 +33,24 @@ const untrackedRpcAckMethods = new Set<string>([
   WS_METHODS.serverGetUsageSummary,
   WS_METHODS.serverReportClientActivity,
   WS_METHODS.sourceControlSignInWait,
+  WS_METHODS.companyChannelsMicrosoftSignInWait,
+  WS_METHODS.connectorsSignInWait,
 ]);
 const longRunningRpcAckMethods = new Set<string>([
   WS_METHODS.serverUpdateProvider,
   WS_METHODS.serverRefreshProviders,
   WS_METHODS.serverUpdateServer,
   WS_METHODS.vcsRefreshStatus,
+  // Each one signs in to a mail server or a social API.
+  WS_METHODS.companyChannelsSaveAccount,
+  WS_METHODS.companyChannelsListInbox,
+  WS_METHODS.companyChannelsReadMessage,
+  WS_METHODS.companyChannelsSend,
+  // Each one connects to the connector's MCP server.
+  WS_METHODS.connectorsSave,
+  WS_METHODS.connectorsRefresh,
+  // Finds the service's sign-in and registers T4 with it.
+  WS_METHODS.connectorsOAuthSignInStart,
 ]);
 
 const slowRpcAckRequestsAtom = Atom.make<ReadonlyArray<SlowRpcAckRequest>>([]).pipe(

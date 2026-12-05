@@ -1,7 +1,7 @@
 import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import type { BrowserImportFailureReason, BrowserImportSource } from "@t3tools/contracts";
+import { BrowserImportFailureReason, type BrowserImportSource } from "@t3tools/contracts";
 
 export interface WizardTargetProfile {
   readonly id: string;
@@ -15,6 +15,15 @@ export type WizardTarget =
 export type WizardTargetSelection =
   | { readonly kind: "new" }
   | { readonly kind: "existing"; readonly profileId: string };
+
+/** IPC carries reason tokens inside messages; unknown tokens count as read failures. */
+export function importFailureReason(cause: unknown): BrowserImportFailureReason {
+  const message = String((cause as { message?: unknown } | undefined)?.message ?? "");
+  return (
+    BrowserImportFailureReason.literals.find((reason) => message.includes(`failed: ${reason}.`)) ??
+    "readFailed"
+  );
+}
 
 export function initialTargetSelection(
   canCreateProfile: boolean,

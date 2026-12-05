@@ -119,6 +119,8 @@ export interface TimelineRowActivityState {
   latestRunId: RunId | null;
   backgroundWorktreeSetup: WorktreeSetupSnapshot | null;
   liveAnswerPreview: string | null;
+  /** Set while a hosted agent owns the turn and has not checked in. */
+  hostedAgent: { readonly name: string; readonly lastSeenAt: string | null } | null;
 }
 
 export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);

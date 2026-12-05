@@ -200,10 +200,12 @@ export interface EnvironmentThreadShell {
   readonly linkOrigin: OrchestrationV2ThreadShell["linkOrigin"] | null;
   /** The thread in a linked environment that delegated this one, if one did. */
   readonly delegatedFrom: OrchestrationV2ThreadShell["delegatedFrom"] | null;
-  /** A move to a linked environment: waiting, under way, done, or failed. */
+  /** A handoff to another provider or machine that is in progress or finished. */
   readonly handoff: NonNullable<OrchestrationV2ThreadShell["handoff"]> | null;
-  /** The workflow run this thread is an agent step of, if it is one. */
-  readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
+  /** The workflow run that created this thread, when one did. */
+  readonly workflowRun: NonNullable<OrchestrationV2ThreadShell["workflowRun"]> | null;
+  /** The AI employee this thread works as, by its record id in `company/agents/`. */
+  readonly bot: OrchestrationV2ThreadShell["bot"] | null;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
@@ -368,6 +370,7 @@ export function presentThreadShell(
     delegatedFrom: thread.delegatedFrom ?? null,
     handoff: thread.handoff ?? null,
     workflowRun: thread.workflowRun ?? null,
+    bot: thread.bot ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,
     latestRun,
     runtime,

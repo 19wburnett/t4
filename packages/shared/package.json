@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./companyTeam": {
+      "types": "./src/companyTeam.ts",
+      "import": "./src/companyTeam.ts"
+    },
+    "./appIdentity": {
+      "types": "./src/appIdentity.ts",
+      "import": "./src/appIdentity.ts"
+    },
     "./formatBytes": {
       "types": "./src/formatBytes.ts",
       "import": "./src/formatBytes.ts"

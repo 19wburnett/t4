@@ -913,7 +913,79 @@ function ThreadDetailBody(
           : gt`Open question from ${{ title: childInput.title }}`,
         onPress: () => {
           Keyboard.dismiss();
-          openLinkedThread({ environmentId: childInput.environmentId, threadId: childInput.id });
+          openLinkedThread({ environmentId: props.environmentId, threadId: childInput.id });
+        },
+      };
+    }
+    if (props.isCompacting && contentPresentationKind === "ready") {
+      return { kind: "compacting" };
+    }
+    if (props.activeWorkStartedAt !== null && contentPresentationKind === "ready") {
+      const hostedAgent = props.serverConfig?.providers.find(
+        (candidate) =>
+          candidate.instanceId === props.selectedThread.modelSelection.instanceId &&
+          candidate.driver === "agentBridge",
+      );
+      if (hostedAgent) {
+        return {
+          kind: "hosted-agent",
+          label: hostedAgent.displayName ?? gt`the agent`,
+          lastSeenAt: hostedAgent.agentLastSeenAt ?? null,
+        };
+      }
+      return { kind: "working", startedAt: props.activeWorkStartedAt };
+    }
+    if (pendingBackgroundWork !== null && contentPresentationKind === "ready") {
+      return {
+        kind: "background",
+        label: pendingBackgroundWork.title,
+        accessibilityLabel: `${pendingBackgroundWork.title}: ${pendingBackgroundWork.items
+          .map((item) => item.label)
+          .join(", ")}`,
+        waiting: pendingBackgroundWork.waiting,
+        onPress: () => {
+          Keyboard.dismiss();
+          navigation.navigate("ThreadBackgroundWork", {
+            environmentId: props.environmentId,
+            threadId: props.selectedThread.id,
+          });
+        },
+        action: {
+          label: statusPending ? gt`Stopping...` : gt({ context: "verb, button" })`Stop`,
+          accessibilityLabel: gt`Stop background work`,
+          disabled: !props.canOperateThread || statusPending,
+          onPress: () => void runStatusAction("stop"),
+        },
+      };
+    }
+    if (contentPresentationKind === "ready" && (snoozed || settled || woke)) {
+      const state = snoozed ? "snoozed" : settled ? "settled" : "woke";
+      const label =
+        snoozed && snoozedUntil !== null
+          ? gt`Snoozed, wakes in ${{ time: snoozeWakeLabel(snoozedUntil, { now: lifecycleNow }, messages) }}`
+          : settled
+            ? gt({ context: "thread state" })`Settled`
+            : gt`Woke from snooze`;
+      const actionLabel = snoozed
+        ? gt`Wake now`
+        : settled
+          ? gt({ context: "verb, thread action" })`Un-settle`
+          : gt`Dismiss`;
+      return {
+        kind: "lifecycle",
+        state,
+        label,
+        action: {
+          label: statusPending
+            ? snoozed
+              ? gt`Waking...`
+              : settled
+                ? gt`Un-settling...`
+                : gt`Dismissing...`
+            : actionLabel,
+          accessibilityLabel: actionLabel,
+          disabled: !props.canOperateThread || statusPending,
+          onPress: () => void runStatusAction(snoozed ? "wake" : settled ? "unsettle" : "dismiss"),
         },
       };
     }

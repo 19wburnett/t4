@@ -31,6 +31,7 @@ export type ThreadActionMenuId =
   | "copy-branch"
   | "copy-thread"
   | "copy-thread-id"
+  | `hand-off:${string}`
   | "archive"
   | "delete";
 
@@ -132,22 +133,26 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** Coding agents a hosted agent's thread can be handed to. */
+  readonly handOffTargets?: ReadonlyArray<{ readonly provider: string; readonly label: string }>;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
 export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean {
-  return ![
-    "find",
-    "new-thread-on-branch",
-    "project-settings",
-    "mark-unread",
-    "share-guest",
-    "copy",
-    "copy-path",
-    "copy-branch",
-    "copy-thread",
-    "copy-thread-id",
-  ].includes(action);
+  return (
+    ![
+      "find",
+      "new-thread-on-branch",
+      "project-settings",
+      "mark-unread",
+      "share-guest",
+      "copy",
+      "copy-path",
+      "copy-branch",
+      "copy-thread",
+      "copy-thread-id",
+    ].includes(action) && !action.startsWith("hand-off:")
+  );
 }
 
 /**
@@ -178,6 +183,11 @@ export function buildThreadActionMenuItems(
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
+    ...(state.handOffTargets ?? []).map((target) => ({
+      id: `hand-off:${target.provider}` as const,
+      label: resolve(msg`Send to ${{ provider: target.label }}`),
+      icon: "message-square-plus",
+    })),
     ...(state.branch
       ? [
           {

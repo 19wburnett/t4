@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   CommandId,
+  CompanyBrainRecordId,
   EnvironmentId,
   EventId,
   MessageId,
@@ -13,10 +14,12 @@ import {
   ProviderDriverKind,
   ProviderSessionId,
   type OrchestrationV2StoredEvent,
+  type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderInstanceId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -87,6 +90,9 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
+    // Nor claim to be a teammate; the AI employee is the client's to name.
+    memberId: "forged-member",
+    bot: CompanyBrainRecordId.make("marketer"),
   };
 
   const stamped = ThreadManagementService.withCreationProvenance(command, {
@@ -96,12 +102,127 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).toMatchObject({
     createdBy: "user",
     creationSource: "web",
+    bot: "marketer",
   });
   expect(stamped).not.toHaveProperty("linkOrigin");
   expect(stamped).not.toHaveProperty("delegatedFrom");
-  expect(stamped).not.toHaveProperty("initialMessage");
-  expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("memberId");
+
+  const sam = { memberId: "sam", name: "Sam" };
+  const byMember = ThreadManagementService.withCreationProvenance(command, {
+    createdBy: "user",
+    creationSource: "web",
+    author: sam,
+  });
+  expect(byMember).toMatchObject({ memberId: "sam", bot: "marketer" });
+  const fork = ThreadManagementService.withCreationProvenance(
+    {
+      type: "thread.fork",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make("command:thread-management:fork"),
+      sourceThreadId: ThreadId.make("thread:thread-management:create"),
+      targetThreadId: ThreadId.make("thread:thread-management:fork"),
+      sourcePoint: { type: "latest_stable" },
+      memberId: "forged-member",
+    },
+    { createdBy: "user", creationSource: "web", author: sam },
+  );
+  expect(fork).toMatchObject({ memberId: "sam" });
+
+  // A message and an answer say which teammate sent them; a client cannot claim to be one.
+  const forged = { memberId: "alex", name: "Alex" };
+  const message: OrchestrationV2Command = {
+    type: "message.dispatch",
+    createdBy: "user",
+    creationSource: "web",
+    commandId: CommandId.make("command:thread-management:message"),
+    threadId: ThreadId.make("thread:thread-management:create"),
+    messageId: MessageId.make("message:thread-management"),
+    text: "Hello",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    author: forged,
+  };
+  expect(
+    ThreadManagementService.withCreationProvenance(message, {
+      createdBy: "user",
+      creationSource: "web",
+      author: sam,
+    }),
+  ).toMatchObject({ author: sam });
+  expect(
+    ThreadManagementService.withCreationProvenance(message, {
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  ).not.toHaveProperty("author");
+  const answer: OrchestrationV2Command = {
+    type: "runtime-request.respond",
+    commandId: CommandId.make("command:thread-management:answer"),
+    threadId: ThreadId.make("thread:thread-management:create"),
+    requestId: RuntimeRequestId.make("request:thread-management"),
+    decision: "accept",
+    respondedBy: forged,
+  };
+  expect(
+    ThreadManagementService.withCreationProvenance(answer, {
+      createdBy: "user",
+      creationSource: "web",
+      author: sam,
+    }),
+  ).toMatchObject({ respondedBy: sam });
+  expect(
+    ThreadManagementService.withCreationProvenance(answer, {
+      createdBy: "user",
+      creationSource: "web",
+    }),
+  ).not.toHaveProperty("respondedBy");
 });
+
+it.effect("lets a member change only the threads they started, and fork any", () =>
+  Effect.gen(function* () {
+    const owners: Record<string, string | undefined> = {
+      "thread:mine": "sam",
+      "thread:theirs": "alex",
+      "thread:owner": undefined,
+    };
+    const getThreadShell = (threadId: ThreadId) =>
+      Effect.succeed(
+        threadId in owners
+          ? ({
+              id: threadId,
+              ...(owners[threadId] === undefined ? {} : { memberId: owners[threadId] }),
+            } as OrchestrationV2ThreadShell)
+          : null,
+      );
+    const check = (memberId: string | undefined, threadIds: ReadonlyArray<string>) =>
+      ThreadManagementService.assertMemberMayChange(
+        getThreadShell,
+        memberId,
+        threadIds.map((id) => ThreadId.make(id)),
+      ).pipe(
+        Effect.as("allowed"),
+        Effect.catchTags({ EnvironmentAuthorizationError: () => Effect.succeed("denied") }),
+      );
+
+    expect(yield* check("sam", ["thread:mine", "thread:new"])).toBe("allowed");
+    expect(yield* check("sam", ["thread:theirs"])).toBe("denied");
+    expect(yield* check("sam", ["thread:owner"])).toBe("denied");
+    expect(yield* check(undefined, ["thread:theirs", "thread:mine"])).toBe("allowed");
+    expect(
+      ThreadManagementService.memberCommandThreadIds({
+        type: "thread.fork",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:thread-management:fork-check"),
+        sourceThreadId: ThreadId.make("thread:theirs"),
+        targetThreadId: ThreadId.make("thread:fork"),
+        sourcePoint: { type: "latest_stable" },
+      }),
+    ).toEqual([]);
+  }),
+);
 
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(
   Layer.provide(SqlitePersistence.layerMemory),

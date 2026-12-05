@@ -11,6 +11,25 @@ export interface FloatingStatusAction {
 }
 
 export type FloatingWorkingStatus =
+  | { readonly kind: "working"; readonly startedAt: string }
+  /** A hosted agent answers only when it checks in; `label` is its name. */
+  | { readonly kind: "hosted-agent"; readonly label: string; readonly lastSeenAt: string | null }
+  | { readonly kind: "syncing"; readonly label: string }
+  | { readonly kind: "compacting" }
+  | {
+      readonly kind: "background";
+      readonly label: string;
+      readonly accessibilityLabel: string;
+      readonly waiting: boolean;
+      readonly onPress: () => void;
+      readonly action: FloatingStatusAction;
+    }
+  | {
+      readonly kind: "lifecycle";
+      readonly state: "snoozed" | "settled" | "woke";
+      readonly label: string;
+      readonly action: FloatingStatusAction;
+    }
   | {
       readonly kind: "child-input";
       readonly label: string;

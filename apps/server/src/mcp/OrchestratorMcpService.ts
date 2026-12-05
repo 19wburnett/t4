@@ -1,5 +1,6 @@
 import {
   CommandId,
+  companyFieldsOf,
   ProviderDriverKind,
   type RunId,
   idleCompactionOf,
@@ -13,6 +14,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadBot,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
@@ -70,6 +72,7 @@ import {
 } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { AGENT_BRIDGE_DRIVER_KIND } from "@t3tools/provider-agent-bridge/server";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
@@ -209,6 +212,8 @@ export interface OrchestratorMcpServiceShape {
   readonly delegateTask: (
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
+    /** The bot the child works as, for a message from one bot to another. */
+    options?: { readonly bot?: OrchestrationV2ThreadBot },
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
@@ -3046,7 +3051,11 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
+    delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (
+      callerScope,
+      input,
+      options?: { readonly bot?: OrchestrationV2ThreadBot },
+    ) {
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
@@ -3206,6 +3215,7 @@ const make = Effect.gen(function* () {
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+              ...(options?.bot === undefined ? {} : { bot: options.bot }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
@@ -3255,6 +3265,7 @@ const make = Effect.gen(function* () {
         }),
       );
     }),
+
     taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(function* (callerScope, taskId) {
       const scope = yield* requireThreadScope(callerScope, "task_status");
       return yield* readTask(scope, taskId, false, true);
@@ -3583,6 +3594,7 @@ const make = Effect.gen(function* () {
                     ? {}
                     : { linkOrigin: parent.thread.linkOrigin }),
                   ...(initialMessage === undefined ? {} : { initialMessage }),
+                  ...companyFieldsOf(parent.thread),
                 })
                 .pipe(
                   Effect.mapError((error) =>
@@ -3925,7 +3937,22 @@ const make = Effect.gen(function* () {
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
-      yield* assertTargetWithinLimits(limits, target.thread);
+      yield* resolveRuntimeMode(limits.runtimeMode, target.thread.runtimeMode);
+      yield* resolveInteractionMode(limits.interactionMode, target.thread.interactionMode);
+      // A hosted agent answering its own task here would post as the user and re-queue it to itself.
+      if (scope.thread === undefined) {
+        const bridge = (yield* loadProviders).find(
+          (provider) =>
+            provider.instanceId === target.thread.modelSelection.instanceId &&
+            provider.driver === AGENT_BRIDGE_DRIVER_KIND,
+        );
+        if (bridge) {
+          return yield* failure(
+            "invalid_request",
+            `Thread ${input.threadId} is a ${bridge.displayName ?? bridge.instanceId} thread. Answer it with t3_bridge_reply (agent ${bridge.instanceId}); t3_thread_send would post as the user.`,
+          );
+        }
+      }
 
       const mode = input.mode ?? "auto";
       const key = yield* requestKey(input.clientRequestId);

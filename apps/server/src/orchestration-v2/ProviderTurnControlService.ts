@@ -10,6 +10,7 @@ import {
   ThreadId,
   withMessageSenderNote,
 } from "@t3tools/contracts";
+import { authoredText } from "./messageAuthor.ts";
 import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -467,7 +468,7 @@ export const layer: Layer.Layer<
                 text: withMessageSenderNote(
                   message,
                   projectComposerContextForProvider({
-                    text: message.text,
+                    text: authoredText(message),
                     records: message.context?.records ?? [],
                   }),
                 ),

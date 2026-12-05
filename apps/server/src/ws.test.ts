@@ -114,6 +114,11 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
+import * as CompanyBrain from "./companyBrain/CompanyBrain.ts";
+import * as CompanyBrainSource from "./companyBrain/CompanyBrainSource.ts";
+import * as CompanyChannels from "./companyChannels/CompanyChannels.ts";
+import * as MuseBridge from "./muse/MuseBridge.ts";
+import * as Connectors from "./connectors/Connectors.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -143,6 +148,7 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as BrowserCredentials from "./browserCredentials/BrowserCredentials.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -1016,6 +1022,12 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
   Layer.mock(PeerClientPairing.PeerClientPairing)({}),
   Layer.mock(ThreadHandoff.ThreadHandoff)({}),
+  Layer.mock(BrowserCredentials.BrowserCredentials)({}),
+  Layer.mock(CompanyChannels.CompanyChannels)({}),
+  Layer.mock(Connectors.Connectors)({}),
+  Layer.mock(MuseBridge.MuseBridge)({}),
+  Layer.mock(CompanyBrain.CompanyBrain)({}),
+  Layer.mock(CompanyBrainSource.CompanyBrainSource)({}),
   Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
   Layer.mock(PreviewManager.PreviewManager)({}),
   Layer.mock(ProcessDiagnostics.ProcessDiagnostics)({}),

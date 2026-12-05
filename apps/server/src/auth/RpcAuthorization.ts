@@ -6,6 +6,7 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
   requiredScopesForServerSettingsPatch,
@@ -106,11 +107,37 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.peerLinksSubscribeThread]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksThreadHistoryPage]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksThreadItem]: AuthOrchestrationReadScope,
+  // Pairing hands out a credential, so it takes the access scope.
+  [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
+  [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
   // Moving a thread drives the linked environment through this one's link.
   [WS_METHODS.threadHandoffOptions]: AuthOrchestrationReadScope,
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
+  // Saved logins are secrets this machine fills into pages.
+  [WS_METHODS.browserCredentialsList]: AuthSettingsWriteScope,
+  [WS_METHODS.browserCredentialsImport]: AuthSettingsWriteScope,
+  [WS_METHODS.browserCredentialsSync]: AuthSettingsWriteScope,
+  [WS_METHODS.browserCredentialsUnlockBitwarden]: AuthSettingsWriteScope,
+  [WS_METHODS.browserCredentialsLockBitwarden]: AuthSettingsWriteScope,
+  [WS_METHODS.browserCredentialsRemove]: AuthSettingsWriteScope,
+  // Mail is as private as the host's files, so a viewer of threads cannot read it.
+  [WS_METHODS.companyChannelsListAccounts]: AuthFilesystemReadScope,
+  [WS_METHODS.companyChannelsListInbox]: AuthFilesystemReadScope,
+  [WS_METHODS.companyChannelsReadMessage]: AuthFilesystemReadScope,
+  [WS_METHODS.companyChannelsListOutbox]: AuthFilesystemReadScope,
+  // Names which accounts this machine is signed in to, like the accounts list above.
+  [WS_METHODS.connectorsList]: AuthFilesystemReadScope,
+  // Muse's replies can quote mail and files, so reading them needs the same scope.
+  [WS_METHODS.museList]: AuthFilesystemReadScope,
+  [WS_METHODS.museThread]: AuthFilesystemReadScope,
+  [WS_METHODS.museBridgeTokenStatus]: AuthSettingsWriteScope,
+  // Records are files in the project folder.
+  [WS_METHODS.companyBrainListCollections]: AuthFilesystemReadScope,
+  [WS_METHODS.companyBrainListRecords]: AuthFilesystemReadScope,
+  [WS_METHODS.companyBrainReadRecord]: AuthFilesystemReadScope,
+  [WS_METHODS.companyBrainSourceStatus]: AuthFilesystemReadScope,
   [WS_METHODS.serverUpdateSettings]: AuthSettingsWriteScope,
   [WS_METHODS.serverSearchAcpRegistry]: AuthOrchestrationReadScope,
   [WS_METHODS.serverPrepareAcpRegistryAgent]: AuthProvidersManageScope,

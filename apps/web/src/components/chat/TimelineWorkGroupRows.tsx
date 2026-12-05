@@ -12,7 +12,7 @@ import { useAssetUrls } from "~/assets/assetUrls";
 import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
@@ -64,6 +64,8 @@ import {
   workEntryIconName,
 } from "./TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
+import { useNowMinute } from "../../hooks/useNowMinute";
+import { formatRelativeTimeLabel } from "../../timestampFormat";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
   anchorKey,
@@ -344,7 +346,7 @@ function ExpandedWorkGroupEntries({
 const workEntryKey = (entry: TimelineWorkEntry) => entry.id;
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
+  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup, hostedAgent } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
   const shimmer = isPreparingWorktree || compacting;
@@ -352,6 +354,8 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     <T>Setting up worktree…</T>
   ) : compacting ? (
     <CompactingLabel createdAt={row.createdAt} />
+  ) : hostedAgent ? (
+    <HostedAgentWaitingLabel name={hostedAgent.name} lastSeenAt={hostedAgent.lastSeenAt} />
   ) : row.createdAt ? (
     <T>
       Working for <WorkingTimer createdAt={row.createdAt} />
@@ -374,6 +378,29 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         ) : null}
       </div>
     </div>
+  );
+}
+
+function HostedAgentWaitingLabel({
+  name,
+  lastSeenAt,
+}: {
+  name: string;
+  lastSeenAt: string | null;
+}) {
+  useNowMinute();
+  if (lastSeenAt === null) {
+    return (
+      <T>
+        Waiting for <Var>{name}</Var> to check in
+      </T>
+    );
+  }
+  return (
+    <T>
+      Waiting for <Var>{name}</Var> · last checked in{" "}
+      <Var>{formatRelativeTimeLabel(lastSeenAt)}</Var>
+    </T>
   );
 }
 

@@ -127,6 +127,7 @@ export function NewProjectSummary(props: {
   readonly pathPreview: string;
   readonly projectsRoot: string | null;
   readonly environmentLabel: string | null;
+  readonly kind: "project" | "company";
 }) {
   const gt = useGT();
   const environment = props.environmentLabel;

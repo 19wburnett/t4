@@ -3,6 +3,30 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./state/browserCredentials": {
+      "types": "./src/state/browserCredentials.ts",
+      "default": "./src/state/browserCredentials.ts"
+    },
+    "./state/companyBrain": {
+      "types": "./src/state/companyBrain.ts",
+      "default": "./src/state/companyBrain.ts"
+    },
+    "./state/companyChannels": {
+      "types": "./src/state/companyChannels.ts",
+      "default": "./src/state/companyChannels.ts"
+    },
+    "./state/muse": {
+      "types": "./src/state/muse.ts",
+      "default": "./src/state/muse.ts"
+    },
+    "./state/connectors": {
+      "types": "./src/state/connectors.ts",
+      "default": "./src/state/connectors.ts"
+    },
+    "./state/companyMembers": {
+      "types": "./src/state/companyMembers.ts",
+      "default": "./src/state/companyMembers.ts"
+    },
     "./navigation-entries": {
       "types": "./src/navigationEntries.ts",
       "default": "./src/navigationEntries.ts"
@@ -789,6 +813,7 @@
     "@t3tools/contracts": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",
     "@t3tools/provider-acp-registry": "workspace:*",
+    "@t3tools/provider-agent-bridge": "workspace:*",
     "@t3tools/provider-core": "workspace:*",
     "@t3tools/provider-cursor": "workspace:*",
     "@t3tools/provider-fx": "workspace:*",

@@ -65,7 +65,9 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BugIcon,
+  BuildingIcon,
   ChartNoAxesColumnIcon,
+  InboxIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -140,6 +142,9 @@ import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
+import { connectedBridgeAgents } from "./companyHub/companyHub.logic";
+import { readHandOff, useHandOffThread } from "./companyHub/useHandOffThread";
+import { useStartWorkThread } from "./companyHub/useStartWorkThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import {
@@ -305,6 +310,9 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
+const NEW_COMPANY_SEARCH_TERMS = ["new company", "create company", "business", "brain", "agents"];
+const NEW_COMPANY_DESCRIPTION =
+  "A folder for a company's agents, brain, and channels. No GitHub needed.";
 const NEW_THREAD_IN_GROUP = "projects";
 const latestProjectOpen = new Map<DraftId | null, symbol>();
 
@@ -589,6 +597,8 @@ function OpenCommandPaletteDialog(props: {
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
+  const startWorkThread = useStartWorkThread();
+  const handOffThread = useHandOffThread();
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
@@ -604,6 +614,7 @@ function OpenCommandPaletteDialog(props: {
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
   const [newProjectFlow, setNewProjectFlow] = useState<{
+    readonly kind: "project" | "company";
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
   } | null>(null);
@@ -1198,14 +1209,20 @@ function OpenCommandPaletteDialog(props: {
   const startNewProject = (
     environmentId: EnvironmentId,
     sourcesEnvironmentId: EnvironmentId | null,
+    kind: "project" | "company",
   ): void => {
     setAddProjectEnvironmentId(environmentId);
     setAddProjectCloneFlow(null);
-    setNewProjectFlow({ environmentId, sourcesEnvironmentId });
+    setNewProjectFlow({ kind, environmentId, sourcesEnvironmentId });
     setNewProjectPublishes(false);
     setNewProjectPublishKind(null);
     pushPaletteView({
-      addonIcon: <FolderGit2Icon className={ADDON_ICON_CLASS} />,
+      addonIcon:
+        kind === "company" ? (
+          <BuildingIcon className={ADDON_ICON_CLASS} />
+        ) : (
+          <FolderGit2Icon className={ADDON_ICON_CLASS} />
+        ),
       groups: [],
     });
   };
@@ -1244,7 +1261,19 @@ function OpenCommandPaletteDialog(props: {
         icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          startNewProject(environmentId, environmentId);
+          startNewProject(environmentId, environmentId, "project");
+        },
+      });
+      sourceItems.splice(1, 0, {
+        kind: "action",
+        value: `action:add-project:${environmentId}:new-company`,
+        searchTerms: NEW_COMPANY_SEARCH_TERMS,
+        title: gt`New company`,
+        description: NEW_COMPANY_DESCRIPTION,
+        icon: <BuildingIcon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          startNewProject(environmentId, environmentId, "company");
         },
       });
     }
@@ -1455,9 +1484,9 @@ function OpenCommandPaletteDialog(props: {
     }
   };
 
-  const openNewProjectFlow = () => {
+  const openNewProjectFlow = (kind: "project" | "company") => {
     const firstOption = newProjectEnvironmentOptions[0];
-    if (firstOption) startNewProject(firstOption.environmentId, null);
+    if (firstOption) startNewProject(firstOption.environmentId, null, kind);
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
@@ -1747,7 +1776,19 @@ function OpenCommandPaletteDialog(props: {
       icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
-        openNewProjectFlow();
+        openNewProjectFlow("project");
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:new-company",
+      searchTerms: NEW_COMPANY_SEARCH_TERMS,
+      title: gt`New company`,
+      description: NEW_COMPANY_DESCRIPTION,
+      icon: <BuildingIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      run: async () => {
+        openNewProjectFlow("company");
       },
     });
   }
@@ -1891,6 +1932,17 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:needs-you",
+    searchTerms: ["needs you", "attention", "approvals", "inbox", "waiting", "failed", "review"],
+    title: gt`Open Needs you`,
+    icon: <InboxIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/needs-you" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
     value: "action:usage",
     searchTerms: ["usage", "use", "tokens", "cost", "spend", "limits", "stats", "analytics"],
     title: gt`Open usage`,
@@ -1955,7 +2007,62 @@ function OpenCommandPaletteDialog(props: {
     });
   }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
+  const hubProject = contextualProjectGroup?.memberProjects[0];
+  if (contextualProjectGroup && hubProject) {
+    for (const agent of connectedBridgeAgents(
+      providersByEnvironment.get(hubProject.environmentId) ?? [],
+    )) {
+      actionItems.push({
+        kind: "action",
+        value: `action:new-bridge-thread:${agent.instanceId}`,
+        searchTerms: ["new thread", agent.displayName, "agent", "work"],
+        title: gt`New ${{ agent: agent.displayName }} thread`,
+        description: contextualProjectGroup.displayName,
+        icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+        run: () => startWorkThread(hubProject, "", { kind: "bridge", agent }),
+      });
+    }
+  }
+  if (activeThread) {
+    const handOffSource = {
+      environmentId: activeThread.environmentId,
+      id: activeThread.id,
+      projectId: activeThread.projectId,
+      title: activeThread.title,
+      instanceId:
+        activeThread.runtime?.providerInstanceId ?? activeThread.modelSelection.instanceId,
+    };
+    for (const target of readHandOff(handOffSource)?.targets ?? []) {
+      actionItems.push({
+        kind: "action",
+        value: `action:hand-off:${target.provider}`,
+        searchTerms: ["send", "hand off", "handoff", target.label, "code", "continue"],
+        title: gt`Send this thread to ${{ provider: target.label }}`,
+        description: activeThread.title,
+        icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
+        run: () => handOffThread(handOffSource, target.provider),
+      });
+    }
+  }
   if (contextualProjectGroup) {
+    actionItems.push({
+      kind: "action",
+      value: "action:company-hub",
+      searchTerms: ["company", "hub", "brain", "work", "agents", "muse", "grok", "outbound"],
+      title: gt`Company hub`,
+      description: contextualProjectGroup.displayName,
+      icon: <BuildingIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/settings/company",
+          search: {
+            project: contextualProjectGroup.projectKey,
+            machine: undefined,
+            checkout: undefined,
+          },
+        });
+      },
+    });
     actionItems.push({
       kind: "action",
       value: "action:project-settings",
@@ -2771,7 +2878,9 @@ function OpenCommandPaletteDialog(props: {
           ],
         };
   const newProjectOptionGroups: CommandPaletteView["groups"] =
-    newProjectPublishTarget === null || newProjectPathPreview === null
+    newProjectPublishTarget === null ||
+    newProjectPathPreview === null ||
+    newProjectFlow?.kind === "company"
       ? []
       : [
           {
@@ -3463,6 +3572,7 @@ function OpenCommandPaletteDialog(props: {
           pathPreview={newProjectPathPreview}
           projectsRoot={newProjectsRoot}
           environmentLabel={newProjectEnvironmentLabel}
+          kind={newProjectFlow?.kind ?? "project"}
         />
       ) : null}
       {addProjectCloneFlow?.step === "confirm" ? (

@@ -111,6 +111,7 @@ describe("RightPanelTabs", () => {
           onAddTerminal={noop}
           onAddDiff={noop}
           onAddFiles={noop}
+          onAddDesign={noop}
           onAddPullRequest={noop}
           onAddPullRequests={noop}
           onAddDevice={noop}
@@ -118,6 +119,7 @@ describe("RightPanelTabs", () => {
           terminalAvailable
           diffAvailable={false}
           filesAvailable={false}
+          designAvailable={false}
           pullRequestAvailable={false}
           pullRequestsAvailable={false}
           deviceAvailable={false}
@@ -185,6 +187,7 @@ function panel(activeSurface: RightPanelSurface) {
     onAddTerminal: noop,
     onAddDiff: noop,
     onAddFiles: noop,
+    onAddDesign: noop,
     onAddPullRequest: noop,
     onAddPullRequests: noop,
     onAddDevice: noop,
@@ -192,6 +195,7 @@ function panel(activeSurface: RightPanelSurface) {
     terminalAvailable: true,
     diffAvailable: true,
     filesAvailable: true,
+    designAvailable: true,
     pullRequestAvailable: true,
     pullRequestsAvailable: true,
     deviceAvailable: true,
@@ -460,6 +464,7 @@ describe("add surface launcher", () => {
         terminalAvailable={false}
         diffAvailable={false}
         filesAvailable={false}
+        designAvailable={false}
         pullRequestAvailable={false}
         pullRequestsAvailable={false}
         deviceAvailable={false}

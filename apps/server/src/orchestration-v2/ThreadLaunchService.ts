@@ -3,6 +3,9 @@ import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
+  companyFieldsOf,
+  type OrchestrationV2MessageAuthor,
+  type OrchestrationV2ThreadBot,
   CommandId,
   type ChatAttachment,
   type MessageId,
@@ -95,6 +98,8 @@ export interface ThreadLaunchInitialMessage {
   readonly messageId?: MessageId;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
+  /** The teammate who sent it; only the server sets it. */
+  readonly author?: OrchestrationV2MessageAuthor;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
@@ -133,6 +138,10 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  /** Pair the thread to this company member instead of the owner. */
+  readonly memberId?: string;
+  /** The teammate the thread works as. */
+  readonly bot?: OrchestrationV2ThreadBot;
 }
 
 type PreparationInput = Pick<
@@ -1629,6 +1638,8 @@ const make = Effect.gen(function* () {
                   ? {}
                   : { delegatedFrom: input.delegatedFrom }),
                 ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+                ...companyFieldsOf(input),
+                ...(input.bot === undefined ? {} : { bot: input.bot }),
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
                 ...(initialMessage === undefined

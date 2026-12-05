@@ -18,6 +18,8 @@ import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
+  | "/settings/company"
+  | "/settings/connectors"
   | "/settings/projects"
   | "/settings/general"
   | "/settings/diagnostics"
@@ -119,6 +121,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/labs": msg("Labs"),
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
+  "/settings/company": msg("Company"),
+  "/settings/connectors": msg("Connectors"),
   "/settings/archived": msg("Archive"),
 };
 
@@ -154,6 +158,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
+      "/settings/connectors",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -306,6 +311,20 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("model workspace environments projects inheritance checkout")],
+  },
+  {
+    id: "company-accounts",
+    title: msg("Email & social accounts"),
+    to: "/settings/company",
+    searchTerms: [
+      msg("email inbox gmail outlook icloud imap smtp x twitter linkedin threads channels"),
+    ],
+  },
+  {
+    id: "company-brain",
+    title: msg("Company brain"),
+    to: "/settings/company",
+    searchTerms: [msg("brain crm github repo sync supabase import records")],
   },
   {
     id: "project-overview",
@@ -1217,6 +1236,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "browser",
   },
   {
+    id: "browser-saved-logins",
+    title: msg("Saved logins"),
+    to: "/settings/browser",
+    searchTerms: [msg("passwords credentials sign in autofill 1password bitwarden chrome firefox")],
+  },
+  {
     id: "browser-default-profile",
     title: msg("Default browser profile"),
     to: "/settings/browser",
@@ -1558,6 +1583,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "connectors",
+    title: msg("Connectors"),
+    to: "/settings/connectors",
+    searchTerms: [
+      msg("mcp server connector integration tools linear notion stripe github slack api key token"),
+    ],
+  },
+  {
     id: "secret-providers",
     title: msg("Secret providers"),
     to: "/settings/secrets",
@@ -1586,6 +1619,8 @@ const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id,
 
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
   "/settings/diagnostics": "environment",
+  "/settings/company": "project",
+  "/settings/connectors": null,
   "/settings/projects": "project",
   "/settings/general": null,
   "/settings/voice": null,

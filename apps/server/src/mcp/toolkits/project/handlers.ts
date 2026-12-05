@@ -1,5 +1,6 @@
 import {
   CommandId,
+  companyFieldsOf,
   MessageId,
   type ModelSelection,
   ThreadId,
@@ -511,6 +512,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
           createdBy: "agent",
           creationSource: "mcp",
           ...(linkOrigin === undefined ? {} : { linkOrigin }),
+          // A member's agent starts work for that member.
+          ...companyFieldsOf({ memberId: caller?.memberId }),
           // Kept only alongside linkOrigin: thread.create drops it otherwise.
           ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
           // A link's word for it, like `delegatedFrom`: nothing else may name a run.

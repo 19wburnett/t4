@@ -26,6 +26,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { authoredText } from "./messageAuthor.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1397,11 +1398,12 @@ export const layer: Layer.Layer<
       const messageText = withMessageSenderNote(
         providerMessage,
         projectComposerContextForProvider({
-          text: providerMessage.text,
+          text: authoredText(providerMessage),
           records: providerMessage.context?.records ?? [],
         }),
       );
       const slashCommand = isSlashCommandMessage(providerMessage);
+      // Codex and Claude parse /goal from the prompt, so it goes verbatim and history waits a turn.
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||

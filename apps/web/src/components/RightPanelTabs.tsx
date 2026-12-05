@@ -55,6 +55,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
+  Palette,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -173,6 +174,7 @@ export interface RightPanelTabsProps {
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
+  onAddDesign: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
@@ -182,6 +184,7 @@ export interface RightPanelTabsProps {
   terminalAvailable: boolean;
   diffAvailable: boolean;
   filesAvailable: boolean;
+  designAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
@@ -211,6 +214,7 @@ const SURFACE_DISABLED_REASONS = {
   terminal: msg("Terminal surfaces are only available from a project thread."),
   files: msg("Files are only available when a project is open."),
   diff: msg("Diff is only available for server threads in Git repositories."),
+  design: msg("Design is only available from a project thread."),
   pullRequest: msg("This thread's branch has no pull request yet."),
   pullRequests: msg("This thread has no linked items."),
   device: msg("Devices are only available from a thread."),
@@ -237,6 +241,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   terminal: msg("Available when a project is open."),
   files: msg("Available when a project is open."),
   diff: msg("Available for Git repositories."),
+  design: msg("Available from a project thread."),
   pullRequest: msg("No pull request on this branch yet."),
   pullRequests: msg("No linked items available."),
   device: msg("Available from a thread."),
@@ -357,6 +362,7 @@ function RightPanelEmptyState(props: {
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
+  onAddDesign: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
@@ -366,6 +372,7 @@ function RightPanelEmptyState(props: {
   terminalAvailable: boolean;
   diffAvailable: boolean;
   filesAvailable: boolean;
+  designAvailable: boolean;
   pullRequestAvailable: boolean;
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
@@ -400,6 +407,15 @@ function RightPanelEmptyState(props: {
       available: props.filesAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
       onClick: props.onAddFiles,
+    },
+    {
+      label: msg("Design"),
+      description: msg("Pages, images, slides and documents this thread made."),
+      icon: Palette,
+      shortcut: "G",
+      available: props.designAvailable,
+      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.design),
+      onClick: props.onAddDesign,
     },
     {
       label: msg("Diff"),
@@ -622,6 +638,8 @@ function surfaceTitle(
   switch (surface.kind) {
     case "diff":
       return resolve(msg("Diff"));
+    case "design":
+      return resolve(msg("Design"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -716,6 +734,8 @@ function SurfaceIcon({
       return <FileDiff className="size-3 shrink-0" />;
     case "files":
       return <Files className="size-3 shrink-0" />;
+    case "design":
+      return <Palette className="size-3 shrink-0" />;
     case "file":
       return (
         <PierreEntryIcon
@@ -1305,6 +1325,14 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       onClick: props.onAddFiles,
     },
     {
+      label: msg("Design"),
+      icon: Palette,
+      shortcut: "G",
+      available: props.designAvailable,
+      disabledReason: messages(SURFACE_DISABLED_REASONS.design),
+      onClick: props.onAddDesign,
+    },
+    {
       label: msg("Diff"),
       icon: FileDiff,
       shortcut: "D",
@@ -1848,6 +1876,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
             onAddFiles={props.onAddFiles}
+            onAddDesign={props.onAddDesign}
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
@@ -1856,6 +1885,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             terminalAvailable={props.terminalAvailable}
             diffAvailable={props.diffAvailable}
             filesAvailable={props.filesAvailable}
+            designAvailable={props.designAvailable}
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}

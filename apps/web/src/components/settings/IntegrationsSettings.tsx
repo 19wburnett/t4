@@ -6,7 +6,6 @@ import { ScopedSwitch } from "./ScopedSwitch";
 import { DeviceSourcesSettings } from "./DeviceSourcesSettings";
 import {
   AuthSettingsWriteScope,
-  BrowserImportFailureReason,
   BROWSER_PROFILE_MAX_COUNT,
   type BrowserLinkTarget,
   type BrowserProfile,
@@ -119,8 +118,11 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
-import type { ImportOutcome } from "./browserImportWizard.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SavedLoginsSettings } from "./SavedLoginsSettings";
+import { importFailureReason, type ImportOutcome } from "./browserImportWizard.logic";
+
+export { importFailureReason };
 
 const FILL_VALUE = "fill";
 const RESPONSIVE_VALUE = "responsive";
@@ -176,8 +178,6 @@ const APPEARANCE_LABELS: Readonly<Record<PreviewAppearancePreference, string | M
 
 const zoomLabel = (zoomFactor: number) => `${Math.round(zoomFactor * 100)}%`;
 
-/** IPC carries reason tokens inside messages; treat unknown tokens as read failures without exposing raw
- * text. */
 class ProfileLimitReachedError extends Schema.TaggedError<ProfileLimitReachedError>()(
   "ProfileLimitReachedError",
   {},
@@ -188,14 +188,6 @@ class ProfileLimitReachedError extends Schema.TaggedError<ProfileLimitReachedErr
 }
 
 const isProfileLimitReachedError = Schema.is(ProfileLimitReachedError);
-
-export const importFailureReason = (cause: unknown): BrowserImportFailureReason => {
-  const message = String((cause as { message?: unknown } | undefined)?.message ?? "");
-  return (
-    BrowserImportFailureReason.literals.find((reason) => message.includes(`failed: ${reason}.`)) ??
-    "readFailed"
-  );
-};
 
 /**
  * The desktop's refusal when the machine's managed policy forbids cookie import. IPC wraps the
@@ -208,7 +200,6 @@ export const importPolicyRefusal = (cause: unknown): string | undefined => {
     /(?:^|: )([^:]*'s policy does not allow importing browser cookies\.)/u.exec(message)?.[1]
   );
 };
-
 async function importBrowserCookiesIntoTarget(
   bridge: NonNullable<typeof previewBridge>,
   source: BrowserImportSource,
@@ -689,9 +680,9 @@ function BrowserRecordingFrameRateSetting({ disabled }: { readonly disabled: boo
   );
 }
 
-const LINK_TARGET_LABELS: Readonly<Record<BrowserLinkTarget, string>> = {
-  system: msg("Your default browser"),
-  app: "T3 Code",
+const LINK_TARGET_LABELS: Readonly<Record<BrowserLinkTarget, string | Msg>> = {
+  system: msg`Your default browser`,
+  app: msg`T3 Code`,
 };
 
 function BrowserLinkTargetSetting({ disabled }: { readonly disabled: boolean }) {
@@ -1705,6 +1696,7 @@ export function BrowserSettingsPanel() {
           </SettingsUnavailableGroup>
         </AdvancedSettings>
       </SettingsSection>
+      <SavedLoginsSettings />
       <SettingsSection id="browser-recordings" title={gt`Recordings`}>
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
           <BrowserRecordingFrameRateSetting disabled={desktopOnly} />

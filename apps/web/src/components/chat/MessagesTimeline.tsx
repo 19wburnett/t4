@@ -253,6 +253,8 @@ interface MessagesTimelineProps {
   /** The thread is catching up from a cached copy, whose working state may be stale. */
   syncing?: boolean;
   runlessWorkActive?: boolean;
+  hostedAgentName?: string | null;
+  hostedAgentLastSeenAt?: string | null;
   activeTurnStartedAt?: string | null;
   /** Replaces "Thinking" while the active run's provider has not started a turn. */
   providerStartingLabel?: string | null;
@@ -380,6 +382,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   isWorking,
   syncing = false,
   runlessWorkActive = false,
+  hostedAgentName = null,
+  hostedAgentLastSeenAt = null,
   activeTurnStartedAt = null,
   providerStartingLabel = null,
   providerStarting = null,
@@ -1156,6 +1160,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     providerStartingLabel,
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
+    hostedAgent:
+      hostedAgentName === null
+        ? null
+        : { name: hostedAgentName, lastSeenAt: hostedAgentLastSeenAt },
     liveAnswerPreview:
       isWorking && toolCallVisibility === "zen" ? liveAnswerPreview(timelineEntries) : null,
   };

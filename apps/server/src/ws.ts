@@ -17,6 +17,11 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
+import * as CompanyBrain from "./companyBrain/CompanyBrain.ts";
+import * as CompanyBrainSource from "./companyBrain/CompanyBrainSource.ts";
+import * as CompanyChannels from "./companyChannels/CompanyChannels.ts";
+import * as Connectors from "./connectors/Connectors.ts";
+import * as MuseBridge from "./muse/MuseBridge.ts";
 
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -116,6 +121,10 @@ import {
   type PullRequestRef,
   WS_METHODS,
   WsRpcGroup,
+  AuthAccessWriteScope,
+  companyFieldsOf,
+  companyMemberIdFromSubject,
+  MuseBridgeError,
 } from "@t3tools/contracts";
 import {
   HttpRouter,
@@ -145,6 +154,7 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as BrowserCredentials from "./browserCredentials/BrowserCredentials.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   bufferShellLiveStream,
@@ -315,6 +325,8 @@ import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
+const toMuseBridgeError = (error: MuseBridge.MuseQueueError) =>
+  new MuseBridgeError({ message: error.message });
 
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
@@ -1494,8 +1506,34 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
+      const currentMemberId = companyMemberIdFromSubject(currentSession.subject) ?? undefined;
+      // A teammate's messages and answers carry who they are; the owner's carry nothing.
+      const currentAuthor =
+        currentMemberId === undefined
+          ? undefined
+          : { memberId: currentMemberId, name: currentSession.clientLabel ?? currentMemberId };
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+      // A teammate who can manage access is an admin here and may change anyone's threads.
+      const fencedMemberId = currentSession.scopes.includes(AuthAccessWriteScope)
+        ? undefined
+        : currentMemberId;
+      const assertMemberMayChange = (threadIds: ReadonlyArray<ThreadId>) =>
+        ThreadManagementService.assertMemberMayChange(
+          threadManagement.getThreadShell,
+          fencedMemberId,
+          threadIds,
+        );
+      // Work that runs as the owner, such as routines and imports, stays with the owner and admins.
+      const assertNotFencedMember = (what: string) =>
+        fencedMemberId === undefined
+          ? Effect.void
+          : Effect.fail(
+              new EnvironmentAuthorizationError({
+                message: `Teammates can't ${what}. Ask the owner or an admin.`,
+                requiredScope: AuthAccessWriteScope,
+              }),
+            );
       const intakeContext = yield* Effect.context<
         | ThreadManagementService.ThreadManagementService
         | ThreadLaunchService.ThreadLaunchService
@@ -1545,6 +1583,7 @@ export const layerWsRpc = (
       const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
         new WorkflowRequestError({ message: error.message });
       const secretRequests = yield* SecretRequests.SecretRequests;
+      const browserCredentials = yield* BrowserCredentials.BrowserCredentials;
       const feedbackStore = yield* FeedbackStore.FeedbackStore;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -1626,6 +1665,11 @@ export const layerWsRpc = (
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
       const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+      const companyChannels = yield* CompanyChannels.CompanyChannels;
+      const connectors = yield* Connectors.Connectors;
+      const museBridge = yield* MuseBridge.MuseBridge;
+      const companyBrain = yield* CompanyBrain.CompanyBrain;
+      const companyBrainSource = yield* CompanyBrainSource.CompanyBrainSource;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
       const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -2125,6 +2169,9 @@ export const layerWsRpc = (
               : {}),
           }).pipe(
             Effect.andThen(
+              assertMemberMayChange(ThreadManagementService.memberCommandThreadIds(command)),
+            ),
+            Effect.andThen(
               startup
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
@@ -2134,6 +2181,7 @@ export const layerWsRpc = (
                           createdBy: "user",
                           creationSource:
                             "creationSource" in command ? command.creationSource : "web",
+                          author: currentAuthor,
                         }),
                         {
                           managesProviders:
@@ -2161,9 +2209,14 @@ export const layerWsRpc = (
                 ),
             ),
           ),
-        [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) => threadManagement.stopWorkflow(input),
+        [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
+          assertMemberMayChange([input.threadId]).pipe(
+            Effect.andThen(threadManagement.stopWorkflow(input)),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
-          threadManagement.forceStopThread(input),
+          assertMemberMayChange([input.threadId]).pipe(
+            Effect.andThen(threadManagement.forceStopThread(input)),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>
           readWorkflowScript({ scriptPath: input.scriptPath }),
         [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
@@ -2307,6 +2360,13 @@ export const layerWsRpc = (
             "orchestration_v2.project_id": input.projectId,
           }).pipe(
             Effect.andThen(
+              assertMemberMayChange(
+                input.threadId === undefined || input.reuseExistingThread !== true
+                  ? []
+                  : [input.threadId],
+              ),
+            ),
+            Effect.andThen(
               startup
                 .enqueueCommand(
                   threadLaunch.resolveClientWorkspaceStrategy(input).pipe(
@@ -2333,6 +2393,7 @@ export const layerWsRpc = (
                         runtimeMode: input.runtimeMode,
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
+                        ...(input.bot === undefined ? {} : { bot: input.bot }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -2345,10 +2406,12 @@ export const layerWsRpc = (
                                 ...(input.initialMessage.context === undefined
                                   ? {}
                                   : { context: input.initialMessage.context }),
+                                ...(currentAuthor === undefined ? {} : { author: currentAuthor }),
                               },
                             }),
                         createdBy: "user",
                         creationSource: input.creationSource ?? "web",
+                        ...companyFieldsOf({ memberId: currentMemberId }),
                       }),
                     ),
                     Effect.provide(intakeContext),
@@ -2509,21 +2572,28 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
-        [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
+        [WS_METHODS.scheduledTasksUpsert]: (input) =>
+          assertNotFencedMember("manage routines").pipe(
+            Effect.andThen(scheduledTasks.upsert(input)),
+          ),
         [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
+            Effect.andThen(assertNotFencedMember("manage routines")),
             Effect.andThen(scheduledTasks.setEnabled(input)),
           ),
         [WS_METHODS.scheduledTasksDelete]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
+            Effect.andThen(assertNotFencedMember("manage routines")),
             Effect.andThen(scheduledTasks.delete(input)),
           ),
         [WS_METHODS.scheduledTasksRunNow]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
+            Effect.andThen(assertNotFencedMember("run routines")),
             Effect.andThen(scheduledTasks.runNow(input)),
           ),
         [WS_METHODS.scheduledTasksRotateWebhookToken]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
+            Effect.andThen(assertNotFencedMember("manage routines")),
             Effect.andThen(scheduledTasks.rotateWebhookToken(input)),
           ),
         [WS_METHODS.guestShareCreate]: (input) =>
@@ -2532,9 +2602,17 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+            Effect.andThen(assertMemberMayChange([input.threadId])),
             Effect.andThen(secretRequests.answer(input)),
           ),
         [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+        [WS_METHODS.browserCredentialsList]: () => browserCredentials.list,
+        [WS_METHODS.browserCredentialsImport]: (input) => browserCredentials.import(input),
+        [WS_METHODS.browserCredentialsSync]: (input) => browserCredentials.sync(input),
+        [WS_METHODS.browserCredentialsUnlockBitwarden]: (input) =>
+          browserCredentials.unlockBitwarden(input),
+        [WS_METHODS.browserCredentialsLockBitwarden]: () => browserCredentials.lockBitwarden,
+        [WS_METHODS.browserCredentialsRemove]: (input) => browserCredentials.remove(input),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
@@ -2924,6 +3002,62 @@ export const layerWsRpc = (
           peerClientPairing.request(input, currentSession),
         [WS_METHODS.peerLinksPairLink]: (input) =>
           peerClientPairing.requestForLink(input, currentSession),
+        [WS_METHODS.companyChannelsListAccounts]: ({ projectId }) =>
+          companyChannels.listAccounts(projectId).pipe(Effect.map((accounts) => ({ accounts }))),
+        [WS_METHODS.companyChannelsSaveAccount]: (input) => companyChannels.saveAccount(input),
+        [WS_METHODS.companyChannelsRemoveAccount]: (input) =>
+          companyChannels.removeAccount(input).pipe(Effect.map((removed) => ({ removed }))),
+        [WS_METHODS.companyChannelsMicrosoftSignInStart]: (input) =>
+          companyChannels.microsoftSignInStart(input),
+        [WS_METHODS.companyChannelsMicrosoftSignInWait]: ({ projectId }) =>
+          companyChannels.microsoftSignInWait(projectId),
+        [WS_METHODS.companyChannelsMicrosoftSignInCancel]: ({ projectId }) =>
+          companyChannels.microsoftSignInCancel(projectId),
+        [WS_METHODS.companyChannelsListInbox]: (input) => companyChannels.listInbox(input),
+        [WS_METHODS.companyChannelsReadMessage]: (input) => companyChannels.readMessage(input),
+        [WS_METHODS.companyChannelsListOutbox]: ({ projectId }) =>
+          companyChannels.listOutbox(projectId),
+        [WS_METHODS.companyChannelsSaveDraft]: (input) => companyChannels.saveDraft(input),
+        [WS_METHODS.companyChannelsDiscardDraft]: (input) =>
+          companyChannels.discardDraft(input).pipe(Effect.map((discarded) => ({ discarded }))),
+        [WS_METHODS.companyChannelsSend]: (input) => companyChannels.send(input),
+        [WS_METHODS.connectorsList]: () =>
+          connectors.list.pipe(Effect.map((list) => ({ connectors: list }))),
+        [WS_METHODS.connectorsSave]: (input) => connectors.save(input),
+        [WS_METHODS.connectorsRemove]: ({ connectorId }) =>
+          connectors.remove(connectorId).pipe(Effect.map((removed) => ({ removed }))),
+        [WS_METHODS.connectorsRefresh]: ({ connectorId }) => connectors.refresh(connectorId),
+        [WS_METHODS.connectorsGoogleSignInStart]: ({ httpBaseUrl }) =>
+          connectors.googleSignInStart(httpBaseUrl),
+        [WS_METHODS.connectorsOAuthSignInStart]: (input) => connectors.oauthSignInStart(input),
+        [WS_METHODS.connectorsSignInWait]: ({ state }) => connectors.signInWait(state),
+        [WS_METHODS.museList]: () => museBridge.list.pipe(Effect.mapError(toMuseBridgeError)),
+        [WS_METHODS.museCreateThread]: (input) =>
+          museBridge.createThread(input).pipe(Effect.mapError(toMuseBridgeError)),
+        [WS_METHODS.museThread]: ({ threadId }) =>
+          museBridge.thread(threadId).pipe(Effect.mapError(toMuseBridgeError)),
+        [WS_METHODS.museSend]: (input) =>
+          museBridge.send(input).pipe(Effect.mapError(toMuseBridgeError)),
+        [WS_METHODS.museBridgeTokenStatus]: () =>
+          museBridge.tokenStatus.pipe(Effect.mapError(toMuseBridgeError)),
+        [WS_METHODS.museBridgeTokenIssue]: () =>
+          museBridge.issueToken.pipe(Effect.mapError(toMuseBridgeError)),
+        [WS_METHODS.museBridgeTokenRevoke]: () =>
+          museBridge.revokeToken.pipe(Effect.mapError(toMuseBridgeError)),
+        [WS_METHODS.companyBrainListCollections]: ({ projectId }) =>
+          companyBrain.listCollections(projectId),
+        [WS_METHODS.companyBrainListRecords]: (input) => companyBrain.listRecords(input),
+        [WS_METHODS.companyBrainReadRecord]: (input) => companyBrain.readRecord(input),
+        [WS_METHODS.companyBrainSaveRecord]: (input) => companyBrain.saveRecord(input),
+        [WS_METHODS.companyBrainDeleteRecord]: (input) =>
+          companyBrain.deleteRecord(input).pipe(Effect.map((deleted) => ({ deleted }))),
+        [WS_METHODS.companyBrainSaveCollection]: (input) => companyBrain.saveCollection(input),
+        [WS_METHODS.companyBrainSourceStatus]: ({ projectId }) =>
+          companyBrainSource.status(projectId),
+        [WS_METHODS.companyBrainConnect]: (input) => companyBrainSource.connect(input),
+        [WS_METHODS.companyBrainSync]: ({ projectId }) => companyBrainSource.sync(projectId),
+        [WS_METHODS.companyBrainDisconnect]: ({ projectId }) =>
+          companyBrainSource.disconnect(projectId),
         [WS_METHODS.peerLinksAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
@@ -3373,7 +3507,9 @@ export const layerWsRpc = (
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
-          agentSessionImporter.importRecentAgentThreads(input),
+          assertNotFencedMember("import agent sessions").pipe(
+            Effect.andThen(agentSessionImporter.importRecentAgentThreads(input)),
+          ),
         [WS_METHODS.assetsCreateUrl]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
@@ -3464,9 +3600,10 @@ export const layerWsRpc = (
         [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
         [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
-          worktreeSetupTracker
-            .cancel(input.threadId)
-            .pipe(Effect.map((cancelled) => ({ cancelled }))),
+          assertMemberMayChange([input.threadId]).pipe(
+            Effect.andThen(worktreeSetupTracker.cancel(input.threadId)),
+            Effect.map((cancelled) => ({ cancelled })),
+          ),
         [WS_METHODS.vcsRefreshStatus]: (input) =>
           vcsStatusBroadcaster.refreshStatus(input.cwd, { localOnly: input.localOnly ?? false }),
         [WS_METHODS.vcsPull]: (input) =>
@@ -4018,6 +4155,12 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const browserCredentials = yield* BrowserCredentials.BrowserCredentials;
+    const companyChannels = yield* CompanyChannels.CompanyChannels;
+    const connectors = yield* Connectors.Connectors;
+    const museBridge = yield* MuseBridge.MuseBridge;
+    const companyBrain = yield* CompanyBrain.CompanyBrain;
+    const companyBrainSource = yield* CompanyBrainSource.CompanyBrainSource;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4093,54 +4236,70 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
-            ).pipe(
-              Layer.provideMerge(RpcSerialization.layerJson),
-              // Handler-context reporters see only request defects, not server-wide defects.
-              Layer.provide(DefectReporter.layer),
-              Layer.provide(AcpRegistrySessions.layer),
-              Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-              // Installs outlive the connection that started them and lock across clients.
-              Layer.provide(
-                Layer.succeed(
-                  ProviderMaintenanceRunner.ProviderMaintenanceRunner,
-                  providerMaintenanceRunner,
+            )
+              .pipe(
+                Layer.provideMerge(RpcSerialization.layerJson),
+                // Handler-context reporters see only request defects, not server-wide defects.
+                Layer.provide(DefectReporter.layer),
+                Layer.provide(AcpRegistrySessions.layer),
+                Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+                // Installs outlive the connection that started them and lock across clients.
+                Layer.provide(
+                  Layer.succeed(
+                    ProviderMaintenanceRunner.ProviderMaintenanceRunner,
+                    providerMaintenanceRunner,
+                  ),
                 ),
-              ),
-              Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
-              Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-              // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
-              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
-              Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
-              Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
-              Layer.provide(
-                Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
-              ),
-              Layer.provide(OtlpEndpointCheck.layer),
-              Layer.provide(
-                Layer.succeed(
-                  PullRequestReviewGuideService.PullRequestReviewGuideService,
-                  reviewGuides,
+                Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
+                Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+                // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
+                Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+                Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
+                Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
+                Layer.provide(
+                  Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
                 ),
-              ),
-              Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-              Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
-              Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
-              Layer.provide(
-                SourceControlDiscovery.layer.pipe(
-                  Layer.provide(
-                    SourceControlProviderRegistry.layer.pipe(
-                      Layer.provide(SourceControlBuiltInDrivers.layer),
-                      Layer.provideMerge(GitVcsDriver.layer),
-                      Layer.provide(
-                        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                Layer.provide(OtlpEndpointCheck.layer),
+                Layer.provide(
+                  Layer.succeed(
+                    PullRequestReviewGuideService.PullRequestReviewGuideService,
+                    reviewGuides,
+                  ),
+                ),
+                Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
+                Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
+                Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
+                Layer.provide(
+                  Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
+                ),
+                Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+                Layer.provide(
+                  Layer.succeed(BrowserCredentials.BrowserCredentials, browserCredentials),
+                ),
+                Layer.provide(Layer.succeed(CompanyChannels.CompanyChannels, companyChannels)),
+                // Effect's pipe types stop at 20 arguments. This continues the same provide order.
+              )
+              .pipe(
+                Layer.provide(Layer.succeed(Connectors.Connectors, connectors)),
+                Layer.provide(Layer.succeed(MuseBridge.MuseBridge, museBridge)),
+                Layer.provide(Layer.succeed(CompanyBrain.CompanyBrain, companyBrain)),
+                Layer.provide(
+                  Layer.succeed(CompanyBrainSource.CompanyBrainSource, companyBrainSource),
+                ),
+                Layer.provide(
+                  SourceControlDiscovery.layer.pipe(
+                    Layer.provide(
+                      SourceControlProviderRegistry.layer.pipe(
+                        Layer.provide(SourceControlBuiltInDrivers.layer),
+                        Layer.provideMerge(GitVcsDriver.layer),
+                        Layer.provide(
+                          VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
           ),
         );
         const splitFrames = url.value.searchParams.has(SOCKET_FRAME_PARTS_QUERY_PARAM);
