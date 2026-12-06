@@ -8,6 +8,7 @@ import type {
 import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
+import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -73,12 +74,13 @@ function InboxBody(
   const inbox = AsyncResult.getOrElse(result, () => null);
   const messages = inbox?.accountId === account.id ? inbox.messages : null;
   const failure = result._tag === "Failure" ? channelFailure(result.cause) : null;
+  const gt = useGT();
 
   return (
     <section aria-labelledby="company-hub-inbox" className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <h2 id="company-hub-inbox" className="text-sm font-medium text-muted-foreground">
-          Inbox
+          <T>Inbox</T>
         </h2>
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {emailAccounts.length > 1 ? (
@@ -88,7 +90,7 @@ function InboxBody(
                 if (value !== null) props.onSelect(value);
               }}
             >
-              <SelectTrigger aria-label="Inbox account" size="xs" className="w-auto max-w-56">
+              <SelectTrigger aria-label={gt`Inbox account`} size="xs" className="w-auto max-w-56">
                 <SelectValue>{account.label}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -105,7 +107,7 @@ function InboxBody(
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label="Refresh inbox"
+            aria-label={gt`Refresh inbox`}
             disabled={result.waiting}
             onClick={() => appAtomRegistry.refresh(inboxAtom)}
           >
@@ -121,14 +123,16 @@ function InboxBody(
               <>
                 {" "}
                 <a href={`#${CHANNELS_SECTION_ID}`} className="underline underline-offset-2">
-                  Check the account in Channels
+                  <T>Check the account in Channels</T>
                 </a>
               </>
             ) : null}
           </AlertDescription>
         </Alert>
       ) : messages === null ? null : messages.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No messages.</p>
+        <p className="text-sm text-muted-foreground">
+          <T>No messages.</T>
+        </p>
       ) : (
         <ul className="flex flex-col divide-y divide-border/60 rounded-xl border border-border/60 bg-card">
           {messages.map((message) => (
@@ -154,6 +158,7 @@ function InboxRow(props: {
   readonly onOpen: () => void;
 }) {
   const { message } = props;
+  const gt = useGT();
   const date = isoOf(message.date);
   return (
     <button
@@ -162,7 +167,7 @@ function InboxRow(props: {
       className="grid w-full cursor-pointer grid-cols-[0.5rem_minmax(0,1fr)_auto] items-baseline gap-x-2 px-3 py-2 text-left outline-none first:rounded-t-xl last:rounded-b-xl hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
       <span
-        aria-label={message.unread ? "Unread" : undefined}
+        aria-label={message.unread ? gt`Unread` : undefined}
         className={message.unread ? "size-2 self-center rounded-full bg-info" : undefined}
       />
       <span
@@ -176,7 +181,7 @@ function InboxRow(props: {
         {date === null ? "" : formatRelativeTimeLabel(date)}
       </span>
       <span className="col-start-2 col-end-4 truncate text-sm">
-        {message.subject || "(no subject)"}
+        {message.subject || gt`(no subject)`}
       </span>
       <span className="col-start-2 col-end-4 truncate text-xs text-muted-foreground">
         {message.snippet}
@@ -215,6 +220,7 @@ function MessageDialog(props: {
   const message = AsyncResult.getOrElse(result, () => null);
   const failure = result._tag === "Failure" ? channelFailure(result.cause) : null;
   const date = message === null ? null : isoOf(message.date);
+  const gt = useGT();
 
   const draftReply = async () => {
     if (message === null) return;
@@ -238,12 +244,22 @@ function MessageDialog(props: {
     >
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{message ? message.subject || "(no subject)" : "Message"}</DialogTitle>
+          <DialogTitle>
+            {message ? message.subject || gt`(no subject)` : <T>Message</T>}
+          </DialogTitle>
           {message ? (
             <DialogDescription render={<div />} className="grid gap-0.5">
-              <span>From {message.from}</span>
-              {message.to.length > 0 ? <span>To {message.to.join(", ")}</span> : null}
-              {message.cc.length > 0 ? <span>Cc {message.cc.join(", ")}</span> : null}
+              <span>{gt({ context: "email header" })`From ${{ from: message.from }}`}</span>
+              {message.to.length > 0 ? (
+                <span>
+                  {gt({
+                    context: "email header, preposition",
+                  })`To ${{ to: message.to.join(", ") }}`}
+                </span>
+              ) : null}
+              {message.cc.length > 0 ? (
+                <span>{gt({ context: "email header" })`Cc ${{ cc: message.cc.join(", ") }}`}</span>
+              ) : null}
               {date ? <span>{new Date(date).toLocaleString()}</span> : null}
             </DialogDescription>
           ) : null}
@@ -271,7 +287,9 @@ function MessageDialog(props: {
                 props.onAskAgent(agent, buildReplyAgentPrompt(props.account, message));
               }}
             >
-              Ask {agent.displayName}
+              <T>
+                Ask <Var>{agent.displayName}</Var>
+              </T>
             </Button>
           ))}
           <Button
@@ -279,7 +297,7 @@ function MessageDialog(props: {
             onClick={() => void draftReply()}
           >
             {drafting ? <Spinner /> : null}
-            Draft reply
+            <T context="verb">Draft reply</T>
           </Button>
         </DialogFooter>
       </DialogPopup>

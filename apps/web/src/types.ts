@@ -6,6 +6,7 @@ import type {
   MessageId,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
+  OrchestrationV2LinkedSender,
   OrchestrationV2PlanArtifact,
   OrchestrationV2UserMessageInputIntent,
   PlanId,
@@ -83,6 +84,8 @@ export interface ChatMessage {
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
+  /** The thread in a linked environment whose agent sent this message. */
+  readonly linkedSender?: OrchestrationV2LinkedSender;
   readonly author?: import("@t3tools/contracts").OrchestrationV2MessageAuthor;
   readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
   readonly createdAt: string;

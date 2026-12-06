@@ -1,4 +1,7 @@
 import type { ScheduledTaskSchedule } from "@t3tools/contracts";
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 export interface CompanyRoutinePreset {
   readonly id: string;
@@ -16,9 +19,9 @@ export interface CompanyRoutinePreset {
 export const COMPANY_ROUTINE_PRESETS: ReadonlyArray<CompanyRoutinePreset> = [
   {
     id: "morning-triage",
-    label: "Morning triage",
-    description: "Inbox, follow-ups, and what needs you today",
-    title: "Morning triage",
+    label: msg("Morning triage"),
+    description: msg("Inbox, follow-ups, and what needs you today"),
+    title: msg("Morning triage"),
     timeOfDay: "08:00",
     weekdays: [1, 2, 3, 4, 5],
     prompt:
@@ -26,9 +29,9 @@ export const COMPANY_ROUTINE_PRESETS: ReadonlyArray<CompanyRoutinePreset> = [
   },
   {
     id: "pipeline",
-    label: "Follow up on pipeline",
-    description: "Nudge deals and candidates that went quiet",
-    title: "Follow up on pipeline",
+    label: msg("Follow up on pipeline"),
+    description: msg("Nudge deals and candidates that went quiet"),
+    title: msg("Follow up on pipeline"),
     timeOfDay: "09:00",
     weekdays: [1],
     prompt:
@@ -36,9 +39,9 @@ export const COMPANY_ROUTINE_PRESETS: ReadonlyArray<CompanyRoutinePreset> = [
   },
   {
     id: "metrics",
-    label: "Weekly metrics",
-    description: "Write this week's numbers to the brain",
-    title: "Weekly metrics",
+    label: msg("Weekly metrics"),
+    description: msg("Write this week's numbers to the brain"),
+    title: msg("Weekly metrics"),
     timeOfDay: "08:00",
     weekdays: [1],
     prompt:
@@ -46,9 +49,9 @@ export const COMPANY_ROUTINE_PRESETS: ReadonlyArray<CompanyRoutinePreset> = [
   },
   {
     id: "investor-update",
-    label: "Investor update",
-    description: "Draft the update from the week's numbers",
-    title: "Investor update",
+    label: msg("Investor update"),
+    description: msg("Draft the update from the week's numbers"),
+    title: msg("Investor update"),
     timeOfDay: "15:00",
     weekdays: [5],
     prompt:
@@ -56,9 +59,9 @@ export const COMPANY_ROUTINE_PRESETS: ReadonlyArray<CompanyRoutinePreset> = [
   },
   {
     id: "social",
-    label: "Social posts",
-    description: "Draft next week's posts",
-    title: "Social posts",
+    label: msg("Social posts"),
+    description: msg("Draft next week's posts"),
+    title: msg("Social posts"),
     timeOfDay: "10:00",
     weekdays: [4],
     prompt:
@@ -66,9 +69,9 @@ export const COMPANY_ROUTINE_PRESETS: ReadonlyArray<CompanyRoutinePreset> = [
   },
   {
     id: "weekly-plan",
-    label: "Weekly plan",
-    description: "Three priorities and who owns what",
-    title: "Weekly plan",
+    label: msg("Weekly plan"),
+    description: msg("Three priorities and who owns what"),
+    title: msg("Weekly plan"),
     timeOfDay: "07:30",
     weekdays: [1],
     prompt:
@@ -76,22 +79,41 @@ export const COMPANY_ROUTINE_PRESETS: ReadonlyArray<CompanyRoutinePreset> = [
   },
 ];
 
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const WEEKDAY_LABELS = [
+  msg({ context: "weekday abbreviation" })`Sun`,
+  msg({ context: "weekday abbreviation" })`Mon`,
+  msg({ context: "weekday abbreviation" })`Tue`,
+  msg({ context: "weekday abbreviation" })`Wed`,
+  msg({ context: "weekday abbreviation" })`Thu`,
+  msg({ context: "weekday abbreviation" })`Fri`,
+  msg({ context: "weekday abbreviation" })`Sat`,
+] as const;
 
-export function routineScheduleLabel(schedule: ScheduledTaskSchedule): string {
-  if (schedule.type === "webhook") return "On webhook";
+export function routineScheduleLabel(
+  schedule: ScheduledTaskSchedule,
+  resolve: MessageResolver = m,
+): string {
+  if (schedule.type === "webhook") return resolve(msg("On webhook"));
   if (schedule.type === "interval") {
     const minutes = schedule.everyMs / 60_000;
     return Number.isInteger(minutes)
-      ? `Every ${minutes} min`
-      : `Every ${Math.round(schedule.everyMs / 1000)} sec`;
+      ? resolve(msg`Every ${{ minutes }} min`)
+      : resolve(msg`Every ${{ seconds: Math.round(schedule.everyMs / 1000) }} sec`);
+  }
+  if (schedule.type === "once") {
+    return resolve(msg`Once, ${{ time: schedule.runAt }}`);
   }
   const weekdays = schedule.weekdays ?? [];
-  const days =
-    weekdays.length === 0
-      ? "Every day"
-      : weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5)
-        ? "Weekdays"
-        : weekdays.map((day) => WEEKDAY_LABELS[day] ?? day).join(", ");
-  return `${days} at ${schedule.timeOfDay}`;
+  const time = schedule.timeOfDay;
+  if (weekdays.length === 0) return resolve(msg`Every day at ${{ time }}`);
+  if (weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5)) {
+    return resolve(msg`Weekdays at ${{ time }}`);
+  }
+  const days = weekdays
+    .map((day) => {
+      const label = WEEKDAY_LABELS[day];
+      return label === undefined ? String(day) : resolve(label);
+    })
+    .join(", ");
+  return resolve(msg`${{ days }} at ${{ time }}`);
 }

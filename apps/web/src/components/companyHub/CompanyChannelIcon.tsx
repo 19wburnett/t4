@@ -1,4 +1,5 @@
 import type { CompanyChannelKind } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { AtSignIcon, MailIcon } from "lucide-react";
 
 import { LinkedInIcon, XBrandIcon } from "../Icons";
@@ -10,6 +11,9 @@ export function CompanyChannelIcon(props: {
   readonly kind: CompanyChannelKind;
   readonly className?: string;
 }) {
+  const messages = useMessages();
   const Icon = ICONS[props.kind];
-  return <Icon aria-label={CHANNEL_NAMES[props.kind]} role="img" className={props.className} />;
+  return (
+    <Icon aria-label={messages(CHANNEL_NAMES[props.kind])} role="img" className={props.className} />
+  );
 }

@@ -26,7 +26,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -257,7 +257,7 @@ export class CompanyChannels extends Context.Service<
 const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const config = yield* ServerConfig.ServerConfig;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const http = yield* HttpClient.HttpClient;
@@ -276,7 +276,7 @@ const make = Effect.gen(function* () {
   const pendingSignIns = yield* Ref.make<ReadonlyMap<ProjectId, PendingSignIn>>(new Map());
 
   const randomHex = Effect.fn("CompanyChannels.randomHex")(function* (bytes: number) {
-    return Hex.encode(yield* crypto.randomBytes(bytes).pipe(Effect.orDie));
+    return Hex.encode(yield* crypto.randomBytes(bytes));
   });
 
   const readRecords = Effect.fn("CompanyChannels.readRecords")(function* () {

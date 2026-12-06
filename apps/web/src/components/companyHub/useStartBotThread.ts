@@ -5,6 +5,9 @@ import { buildEmployeePrompt } from "@t3tools/shared/companyTeam";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
 
+import { msg } from "gt-react";
+
+import { m } from "~/i18n/messages";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProject } from "~/state/entities";
@@ -38,7 +41,9 @@ export function useStartBotThread() {
       toastManager.add({
         type: "error",
         title: resolved.warning,
-        description: `${employee.name} runs on ${employee.providerLabel}. Set it up in Settings > Providers.`,
+        description: m(
+          msg`${{ name: employee.name }} runs on ${{ provider: employee.providerLabel }}. Set it up in Settings > Providers.`,
+        ),
       });
       return false;
     }
@@ -88,7 +93,7 @@ export function useStartBotThread() {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: `Could not start a thread with ${employee.name}`,
+        title: m(msg`Could not start a thread with ${{ name: employee.name }}`),
         description: error instanceof Error ? error.message : String(error),
       });
       return false;

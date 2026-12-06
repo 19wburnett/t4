@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
+import { T, useGT } from "gt-react";
 import { useRef, useState } from "react";
 
 import { museEnvironment } from "~/state/muse";
@@ -16,6 +17,7 @@ export function MuseTokenSettings({ environmentId }: { environmentId: Environmen
   );
   const issue = useAtomCommand(museEnvironment.issueToken);
   const revoke = useAtomCommand(museEnvironment.revokeToken);
+  const gt = useGT();
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -41,14 +43,14 @@ export function MuseTokenSettings({ environmentId }: { environmentId: Environmen
 
   const hasToken = status.data?.createdAt != null || token !== null;
   return (
-    <SettingsSection title="Muse bridge">
+    <SettingsSection title={gt`Muse bridge`}>
       <SettingsRow
-        title="Bridge token"
+        title={gt({ context: "noun, the token for the Muse bridge" })`Bridge token`}
         description={
           status.error ??
           (hasToken
-            ? "Regenerating replaces the current token."
-            : "Generate a token for the Muse worker.")
+            ? gt`Regenerating replaces the current token.`
+            : gt`Generate a token for the Muse worker.`)
         }
         control={
           <div className="flex gap-2">
@@ -58,7 +60,11 @@ export function MuseTokenSettings({ environmentId }: { environmentId: Environmen
               disabled={busy || status.data === null}
               onClick={() => void changeToken(true)}
             >
-              {hasToken ? "Regenerate" : "Generate"}
+              {hasToken ? (
+                <T context="verb, replaces the bridge token">Regenerate</T>
+              ) : (
+                <T context="verb, creates a bridge token">Generate</T>
+              )}
             </Button>
             {hasToken && (
               <Button
@@ -67,7 +73,7 @@ export function MuseTokenSettings({ environmentId }: { environmentId: Environmen
                 disabled={busy}
                 onClick={() => void changeToken(false)}
               >
-                Revoke
+                <T context="verb, revokes the bridge token">Revoke</T>
               </Button>
             )}
           </div>
@@ -75,18 +81,18 @@ export function MuseTokenSettings({ environmentId }: { environmentId: Environmen
       />
       {token !== null && (
         <SettingsRow
-          title="Copy your token now"
-          description="This token is shown once."
+          title={gt`Copy your token now`}
+          description={gt`This token is shown once.`}
           control={
             <div className="flex gap-2">
               <Input
-                aria-label="New Muse bridge token"
+                aria-label={gt`New Muse bridge token`}
                 readOnly
                 value={token}
                 onFocus={(event) => event.currentTarget.select()}
               />
               <Button variant="outline" size="sm" onClick={() => setToken(null)}>
-                Hide
+                <T context="verb, hides the token">Hide</T>
               </Button>
             </div>
           }

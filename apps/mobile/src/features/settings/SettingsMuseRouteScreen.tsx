@@ -13,6 +13,7 @@ import {
   type MuseSendInput,
   ThreadId,
 } from "@t3tools/contracts";
+import { T, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Linking, TextInput, View } from "react-native";
 import { useDeadlinePassed } from "../../lib/clock";
@@ -25,13 +26,14 @@ import { uuidv4 } from "../../lib/uuid";
 import { useProject, useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { currentWorkspaceSelections } from "../workspace/workspace-selection-store";
+import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 
 const muse = createMuseEnvironmentAtoms(connectionAtomRuntime);
 
 export function SettingsMuseRouteScreen() {
+  const gt = useGT();
   const { selectedTargets } = useSettingsEnvironmentFilter();
   const [selectedEnvironment, setSelectedEnvironment] = useState<EnvironmentId | null>(null);
   const currentThread = useNavigationState(
@@ -85,7 +87,7 @@ export function SettingsMuseRouteScreen() {
         }
       : {};
   return (
-    <SettingsScreen title="Muse">
+    <SettingsScreen title={gt`Muse`}>
       <ScreenScrollView keyboardShouldPersistTaps="handled" contentContainerClassName="gap-4 p-5">
         {selectedTargets.length > 1 && (
           <View className="flex-row flex-wrap gap-2">
@@ -106,7 +108,9 @@ export function SettingsMuseRouteScreen() {
             context={context}
           />
         ) : (
-          <AppText>Connect to a T4 environment to chat with Muse.</AppText>
+          <AppText>
+            {gt`Connect to a ${{ product: "T3 Code" }} environment to chat with Muse.`}
+          </AppText>
         )}
       </ScreenScrollView>
     </SettingsScreen>
@@ -120,6 +124,7 @@ function MuseThreads({
   environmentId: EnvironmentId;
   context: MuseMessageContext;
 }) {
+  const gt = useGT();
   const list = useEnvironmentQuery(muse.list({ environmentId, input: {} }));
   const [selected, setSelected] = useState<string | null>(null);
   const [title, setTitle] = useState<string | null>(null);
@@ -160,29 +165,29 @@ function MuseThreads({
   return (
     <View className="gap-3">
       <AppText className={online ? "text-foreground" : "text-foreground-muted"}>
-        {online ? "Muse online" : "Muse offline"}
+        {online ? gt`Muse online` : gt`Muse offline`}
       </AppText>
       {title === null ? (
-        <Button label="New Thread" disabled={!canCreate} onPress={() => setTitle("")} />
+        <Button label={gt`New Thread`} disabled={!canCreate} onPress={() => setTitle("")} />
       ) : (
         <>
           <TextInput
             className="rounded-lg bg-secondary p-3 text-foreground"
-            accessibilityLabel="Thread title"
-            placeholder="Thread title"
+            accessibilityLabel={gt`Thread title`}
+            placeholder={gt`Thread title`}
             value={title}
             onChangeText={setTitle}
             editable={!creating}
           />
           <View className="flex-row gap-2">
             <Button
-              label="Create"
+              label={gt`Create`}
               loading={creating}
               disabled={!title.trim()}
               onPress={() => void createThread()}
             />
             <Button
-              label="Cancel"
+              label={gt`Cancel`}
               tone="text"
               disabled={creating}
               onPress={() => {
@@ -236,6 +241,7 @@ function Conversation({
   threadId: string;
   context: MuseMessageContext;
 }) {
+  const gt = useGT();
   const thread = useEnvironmentQuery(muse.thread({ environmentId, input: { threadId } }));
   const send = useAtomCommand(muse.send);
   const canSend = useAtomValue(muse.send.permissionAtom(environmentId));
@@ -284,10 +290,14 @@ function Conversation({
         <View key={message.id} className="gap-2 rounded-lg bg-secondary p-3">
           <AppText selectable>{message.content}</AppText>
           {message.status === "queued" && (
-            <AppText className="text-foreground-muted">Waiting for Muse</AppText>
+            <AppText className="text-foreground-muted">
+              <T>Waiting for Muse</T>
+            </AppText>
           )}
           {message.status === "claimed" && (
-            <AppText className="text-foreground-muted">Muse is working on it</AppText>
+            <AppText className="text-foreground-muted">
+              <T>Muse is working on it</T>
+            </AppText>
           )}
           {!reply &&
             message.status !== "failed" &&
@@ -298,9 +308,9 @@ function Conversation({
             ))}
           {message.status === "failed" && (
             <>
-              <AppText>{message.error ?? "Muse could not answer."}</AppText>
+              <AppText>{message.error ?? gt`Muse could not answer.`}</AppText>
               <Button
-                label="Retry"
+                label={gt`Retry`}
                 disabled={!canSend || sending}
                 onPress={() => void submit(message)}
               />
@@ -309,14 +319,14 @@ function Conversation({
           {reply?.replyKind === "approval_needed" &&
             (reply.actionUrl ? (
               <Button
-                label="Waiting for your approval in Muse"
+                label={gt`Waiting for your approval in Muse`}
                 onPress={() => {
                   if (reply.actionUrl) void Linking.openURL(reply.actionUrl);
                 }}
               />
             ) : (
               <AppText className="rounded-lg bg-screen p-2">
-                Waiting for your approval in Muse
+                <T>Waiting for your approval in Muse</T>
               </AppText>
             ))}
           {reply && <AppText selectable>{reply.content}</AppText>}
@@ -324,8 +334,8 @@ function Conversation({
       ))}
       <TextInput
         className="rounded-lg bg-secondary p-3 text-foreground"
-        accessibilityLabel="Message Muse"
-        placeholder="Message Muse"
+        accessibilityLabel={gt`Message Muse`}
+        placeholder={gt`Message Muse`}
         value={draft}
         multiline
         editable={canSend && !sending}
@@ -335,7 +345,7 @@ function Conversation({
         }}
       />
       <Button
-        label="Send"
+        label={gt`Send`}
         tone="primary"
         disabled={!canSend || sending || !draft.trim()}
         onPress={() => void submit()}
@@ -345,6 +355,7 @@ function Conversation({
 }
 
 function TokenSettings({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
   const canManage = useAtomValue(muse.issueToken.permissionAtom(environmentId));
   const status = useEnvironmentQuery(
     canManage ? muse.tokenStatus({ environmentId, input: {} }) : null,
@@ -375,23 +386,27 @@ function TokenSettings({ environmentId }: { environmentId: EnvironmentId }) {
   const hasToken = status.data?.createdAt != null || token !== null;
   return (
     <View className="gap-2 border-t border-border pt-3">
-      <AppText className="font-t3-medium">Muse bridge token</AppText>
+      <AppText className="font-t3-medium">
+        <T>Muse bridge token</T>
+      </AppText>
       {status.error && <AppText accessibilityRole="alert">{status.error}</AppText>}
       <View className="flex-row flex-wrap gap-2">
         <Button
-          label={hasToken ? "Regenerate" : "Generate"}
+          label={hasToken ? gt`Regenerate` : gt`Generate`}
           disabled={busy || status.data === null}
           onPress={() => void changeToken(true)}
         />
         {hasToken && (
-          <Button label="Revoke" disabled={busy} onPress={() => void changeToken(false)} />
+          <Button label={gt`Revoke`} disabled={busy} onPress={() => void changeToken(false)} />
         )}
       </View>
       {token !== null && (
         <>
-          <AppText>Copy your token now. It is shown once.</AppText>
+          <AppText>
+            <T>Copy your token now. It is shown once.</T>
+          </AppText>
           <AppText selectable>{token}</AppText>
-          <Button label="Hide" onPress={() => setToken(null)} />
+          <Button label={gt`Hide`} onPress={() => setToken(null)} />
         </>
       )}
     </View>

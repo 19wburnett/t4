@@ -1,8 +1,11 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
+import { msg } from "gt-react";
+
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+import { m } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "~/state/presentation";
 import { toastManager } from "../ui/toast";
@@ -19,7 +22,7 @@ export function useStartWorkThread() {
       prompt,
     }).catch(() => null);
     if (opened === null) {
-      toastManager.add({ type: "error", title: "Could not start a new thread" });
+      toastManager.add({ type: "error", title: m(msg("Could not start a new thread")) });
       return;
     }
     const providers =
@@ -31,7 +34,7 @@ export function useStartWorkThread() {
       toastManager.add({
         type: "warning",
         title: resolved.warning,
-        description: "Set it up in Settings > Providers. Your default model is used for now.",
+        description: `${m(msg("Set it up in Settings > Providers."))} ${m(msg("Your default model is used for now."))}`,
       });
       return;
     }

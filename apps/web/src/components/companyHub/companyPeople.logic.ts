@@ -5,6 +5,8 @@ import type {
   CompanyBrainRecordSummary,
 } from "@t3tools/contracts";
 
+import { msg, type Msg } from "gt-react";
+
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "../settings/pairingUrls";
 import { type Employee, textField } from "./companyTeam.logic";
 
@@ -72,12 +74,12 @@ export function threadActivity(thread: EnvironmentThreadShell): ThreadActivity {
     : "idle";
 }
 
-export const THREAD_ACTIVITY_LABELS: Record<ThreadActivity, string> = {
-  approval: "Needs approval",
-  input: "Waiting for an answer",
-  working: "Working",
-  failed: "Failed",
-  idle: "Idle",
+export const THREAD_ACTIVITY_LABELS: Record<ThreadActivity, string | Msg> = {
+  approval: msg("Needs approval"),
+  input: msg("Waiting for an answer"),
+  working: msg({ context: "thread activity" })`Working`,
+  failed: msg({ context: "thread activity" })`Failed`,
+  idle: msg({ context: "thread activity" })`Idle`,
 };
 
 /** Top-level, live threads, newest first; subagents show through their parent. */

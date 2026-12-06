@@ -7,6 +7,7 @@ import {
   type MuseSendInput,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { groupMuseMessages, hasPendingMuseMessages } from "@t3tools/client-runtime/state/muse";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
@@ -68,7 +69,9 @@ export function MuseDialog({ onClose }: { onClose: () => void }) {
     >
       <DialogPopup className="max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Muse</DialogTitle>
+          <DialogTitle>
+            <T context="product name">Muse</T>
+          </DialogTitle>
         </DialogHeader>
         <DialogPanel>
           {environmentId ? (
@@ -79,7 +82,9 @@ export function MuseDialog({ onClose }: { onClose: () => void }) {
               onClose={onClose}
             />
           ) : (
-            <p>Connect to a T4 environment to chat with Muse.</p>
+            <p>
+              <T>Connect to a T3 Code environment to chat with Muse.</T>
+            </p>
           )}
         </DialogPanel>
       </DialogPopup>
@@ -96,6 +101,7 @@ function MuseThreads({
   context: MuseMessageContext;
   onClose: () => void;
 }) {
+  const gt = useGT();
   const list = useEnvironmentQuery(museEnvironment.list({ environmentId, input: {} }));
   const [selected, setSelected] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState<string | null>(null);
@@ -142,7 +148,7 @@ function MuseThreads({
 
   return (
     <div className="grid gap-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
-      <aside className="min-w-0 space-y-2" aria-label="Muse threads">
+      <aside className="min-w-0 space-y-2" aria-label={gt`Muse threads`}>
         <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
           <span
             className={
@@ -151,7 +157,7 @@ function MuseThreads({
                 : "size-2 rounded-full bg-muted-foreground/50"
             }
           />
-          {online ? "Muse online" : "Muse offline"}
+          {online ? <T>Muse online</T> : <T>Muse offline</T>}
         </div>
         <Link
           to="/settings/connectors"
@@ -159,11 +165,11 @@ function MuseThreads({
           onClick={onClose}
           className="text-xs underline"
         >
-          Bridge settings
+          <T>Bridge settings</T>
         </Link>
         {newTitle === null ? (
           <Button size="sm" disabled={!canCreate} onClick={() => setNewTitle("")}>
-            New Thread
+            <T context="button, starts a Muse thread">New Thread</T>
           </Button>
         ) : (
           <form
@@ -174,15 +180,15 @@ function MuseThreads({
             }}
           >
             <Input
-              aria-label="Thread title"
-              placeholder="Thread title"
+              aria-label={gt({ context: "noun, the name of a Muse thread" })`Thread title`}
+              placeholder={gt({ context: "noun, the name of a Muse thread" })`Thread title`}
               value={newTitle}
               disabled={creating}
               onChange={(event) => setNewTitle(event.target.value)}
             />
             <div className="flex gap-2">
               <Button size="sm" type="submit" disabled={creating || !newTitle.trim()}>
-                Create
+                <T context="verb, creates the Muse thread">Create</T>
               </Button>
               <Button
                 size="sm"
@@ -194,7 +200,7 @@ function MuseThreads({
                   createAttempt.current = null;
                 }}
               >
-                Cancel
+                <T context="verb, cancels creating the thread">Cancel</T>
               </Button>
             </div>
           </form>
@@ -224,7 +230,7 @@ function MuseThreads({
         />
       ) : (
         <p className="text-sm text-muted-foreground">
-          {list.data ? "Start a thread to chat with Muse." : "Loading Muse threads…"}
+          {list.data ? <T>Start a thread to chat with Muse.</T> : <T>Loading Muse threads…</T>}
         </p>
       )}
     </div>
@@ -240,6 +246,7 @@ function Conversation({
   threadId: string;
   context: MuseMessageContext;
 }) {
+  const gt = useGT();
   const thread = useEnvironmentQuery(
     museEnvironment.thread({ environmentId, input: { threadId } }),
   );
@@ -291,24 +298,35 @@ function Conversation({
 
   return (
     <section className="min-w-0 space-y-3">
-      <h3 className="truncate font-medium">{thread.data?.title ?? "Conversation"}</h3>
+      <h3 className="truncate font-medium">
+        {thread.data?.title ?? gt({ context: "noun, a Muse conversation" })`Conversation`}
+      </h3>
       {thread.error && <p role="alert">{thread.error}</p>}
-      <ol className="max-h-[42vh] space-y-3 overflow-auto text-sm" aria-label="Messages">
+      <ol
+        className="max-h-[42vh] space-y-3 overflow-auto text-sm"
+        aria-label={gt({ context: "noun, messages in a Muse thread" })`Messages`}
+      >
         {groupMuseMessages(thread.data?.messages ?? []).map(({ message, activity, reply }) => (
           <li key={message.id} className="space-y-2 rounded-lg border p-3">
             <p className="whitespace-pre-wrap break-words">{message.content}</p>
             {message.status === "queued" && (
-              <p className="text-muted-foreground">Waiting for Muse</p>
+              <p className="text-muted-foreground">
+                <T>Waiting for Muse</T>
+              </p>
             )}
             {message.status === "claimed" && (
-              <p className="text-muted-foreground">Muse is working on it</p>
+              <p className="text-muted-foreground">
+                <T>Muse is working on it</T>
+              </p>
             )}
             {activity.length > 0 && (
               <details
                 open={!reply && message.status !== "failed"}
                 className="text-muted-foreground"
               >
-                <summary>Muse activity</summary>
+                <summary>
+                  <T>Muse activity</T>
+                </summary>
                 {activity.map((line) => (
                   <p className="whitespace-pre-wrap break-words" key={line.id}>
                     {line.content}
@@ -318,14 +336,14 @@ function Conversation({
             )}
             {message.status === "failed" && (
               <div className="space-y-1">
-                <p className="text-destructive">{message.error ?? "Muse could not answer."}</p>
+                <p className="text-destructive">{message.error ?? <T>Muse could not answer.</T>}</p>
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={!canSend || sending}
                   onClick={() => void submit(message)}
                 >
-                  Retry
+                  <T context="verb, sends the message again">Retry</T>
                 </Button>
               </div>
             )}
@@ -340,10 +358,10 @@ function Conversation({
                         target="_blank"
                         rel="noopener noreferrer"
                       >
-                        Waiting for your approval in Muse
+                        <T>Waiting for your approval in Muse</T>
                       </a>
                     ) : (
-                      "Waiting for your approval in Muse"
+                      <T>Waiting for your approval in Muse</T>
                     )}
                   </div>
                 )}
@@ -361,8 +379,8 @@ function Conversation({
         }}
       >
         <Textarea
-          aria-label="Message Muse"
-          placeholder="Message Muse"
+          aria-label={gt`Message Muse`}
+          placeholder={gt`Message Muse`}
           value={draft}
           disabled={!canSend || sending}
           onChange={(event) => {
@@ -371,7 +389,7 @@ function Conversation({
           }}
         />
         <Button type="submit" size="sm" disabled={!canSend || sending || !draft.trim()}>
-          Send
+          <T context="verb, sends the message to Muse">Send</T>
         </Button>
       </form>
     </section>

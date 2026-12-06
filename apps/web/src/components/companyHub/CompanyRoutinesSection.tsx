@@ -6,8 +6,11 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { PlayIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
+
+import { m } from "~/i18n/messages";
 
 import {
   isAtomCommandInterrupted,
@@ -51,6 +54,8 @@ export function CompanyRoutinesSection(props: {
   const runTask = useAtomCommand(serverEnvironment.runScheduledTaskNow, {
     label: "run routine now",
   });
+  const gt = useGT();
+  const messages = useMessages();
   const settings = useEnvironmentSettings(props.environmentId);
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ??
@@ -63,7 +68,7 @@ export function CompanyRoutinesSection(props: {
   const add = async (preset: CompanyRoutinePreset) => {
     if (busy) return;
     if (!permitted()) {
-      toastManager.add({ type: "error", title: "You cannot create routines here." });
+      toastManager.add({ type: "error", title: m(msg("You cannot create routines here.")) });
       return;
     }
     const selection = scheduledTaskDefaultModel(
@@ -74,8 +79,10 @@ export function CompanyRoutinesSection(props: {
     if (selection === null) {
       toastManager.add({
         type: "error",
-        title: "No model is available",
-        description: "Connect a provider in Settings > Providers, then add the routine again.",
+        title: m(msg("No model is available")),
+        description: m(
+          msg("Connect a provider in Settings > Providers, then add the routine again."),
+        ),
       });
       return;
     }
@@ -103,7 +110,7 @@ export function CompanyRoutinesSection(props: {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
-        title: "Could not add the routine",
+        title: m(msg("Could not add the routine")),
         description: String(squashAtomCommandFailure(result)),
       });
     }
@@ -123,7 +130,7 @@ export function CompanyRoutinesSection(props: {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",
-        title: "Could not update the routine",
+        title: m(msg("Could not update the routine")),
         description: String(squashAtomCommandFailure(result)),
       });
     }
@@ -137,7 +144,7 @@ export function CompanyRoutinesSection(props: {
     <section aria-labelledby="company-hub-routines" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="company-hub-routines" className="text-sm font-medium text-muted-foreground">
-          Routines
+          <T>Routines</T>
         </h2>
         <Menu>
           <MenuTrigger
@@ -151,14 +158,16 @@ export function CompanyRoutinesSection(props: {
             }
           >
             <PlusIcon aria-hidden />
-            Add routine
+            <T>Add routine</T>
           </MenuTrigger>
           <MenuPopup align="end">
             {available.map((preset) => (
               <MenuItem key={preset.id} onClick={() => void add(preset)}>
                 <span className="flex min-w-0 flex-col">
-                  <span>{preset.label}</span>
-                  <span className="text-xs text-muted-foreground">{preset.description}</span>
+                  <span>{messages(preset.label)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {messages(preset.description)}
+                  </span>
                 </span>
               </MenuItem>
             ))}
@@ -171,8 +180,11 @@ export function CompanyRoutinesSection(props: {
         </p>
       ) : tasksQuery.data === null || tasksQuery.data === undefined ? null : tasks.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Recurring work that runs on its own: inbox triage, pipeline follow-ups, metrics, and
-          investor updates. Add one and it runs on this machine on its schedule.
+          <T>
+            Recurring work that runs on its own: inbox triage, pipeline follow-ups, metrics, and
+            investor updates.
+          </T>{" "}
+          <T>Add one and it runs on this machine on its schedule.</T>
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-border/50 rounded-xl border border-border/60 bg-card">
@@ -181,14 +193,19 @@ export function CompanyRoutinesSection(props: {
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm">{task.title}</span>
                 <span className="text-xs text-muted-foreground">
-                  {routineScheduleLabel(task.schedule)}
-                  {task.enabled ? "" : " · Paused"}
+                  {routineScheduleLabel(task.schedule, messages)}
+                  {task.enabled ? null : (
+                    <>
+                      {" · "}
+                      <T context="routine state">Paused</T>
+                    </>
+                  )}
                 </span>
               </div>
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label={`Run ${task.title} now`}
+                aria-label={gt`Run ${{ title: task.title }} now`}
                 disabled={busy || !canOperate}
                 onClick={() => void act("run", task.id, task.enabled)}
               >
@@ -197,7 +214,7 @@ export function CompanyRoutinesSection(props: {
               <Switch
                 checked={task.enabled}
                 disabled={busy || !canOperate}
-                aria-label={`Enable ${task.title}`}
+                aria-label={gt`Enable ${{ title: task.title }}`}
                 onCheckedChange={() => void act("toggle", task.id, task.enabled)}
               />
             </li>
@@ -205,11 +222,13 @@ export function CompanyRoutinesSection(props: {
         </ul>
       )}
       <p className="text-xs text-muted-foreground">
-        Each run starts a thread in this company.{" "}
-        <Link to="/settings/scheduled-tasks" className="underline underline-offset-2">
-          Edit routines in Scheduled tasks
-        </Link>
-        .
+        <T>Each run starts a thread in this company.</T>{" "}
+        <T>
+          <Link to="/settings/scheduled-tasks" className="underline underline-offset-2">
+            Edit routines in Scheduled tasks
+          </Link>
+          .
+        </T>
       </p>
     </section>
   );

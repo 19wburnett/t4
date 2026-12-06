@@ -6,6 +6,9 @@ import type {
   CompanyBrainRecordSummary,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { msg, part, plural } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 /** What a founder tracks first. Each is a folder with a README the agents read. */
 export const STARTER_COLLECTIONS: ReadonlyArray<{
@@ -16,37 +19,32 @@ export const STARTER_COLLECTIONS: ReadonlyArray<{
 }> = [
   {
     id: "people",
-    label: "People",
-    description:
-      "Everyone we know: customers, investors, advisors, candidates. One file per person, with email, company, and how we know them.",
+    label: msg("People"),
+    description: `${msg("Everyone we know: customers, investors, advisors, candidates.")} ${msg("One file per person, with email, company, and how we know them.")}`,
     stages: [],
   },
   {
     id: "companies",
-    label: "Companies",
-    description:
-      "Customers, prospects, partners, and competitors. One file per company, with website, size, and who we know there.",
+    label: msg("Companies"),
+    description: `${msg("Customers, prospects, partners, and competitors.")} ${msg("One file per company, with website, size, and who we know there.")}`,
     stages: [],
   },
   {
     id: "deals",
-    label: "Deals",
-    description:
-      "Our sales pipeline. One file per deal, with the company, contact, value, and next step.",
+    label: msg("Deals"),
+    description: `${msg("Our sales pipeline.")} ${msg("One file per deal, with the company, contact, value, and next step.")}`,
     stages: ["lead", "contacted", "meeting", "proposal", "won", "lost"],
   },
   {
     id: "fundraising",
-    label: "Fundraising",
-    description:
-      "Investors we are raising from. One file per investor or fund, with partner, check size, and next step.",
+    label: msg("Fundraising"),
+    description: `${msg("Investors we are raising from.")} ${msg("One file per investor or fund, with partner, check size, and next step.")}`,
     stages: ["target", "intro", "meeting", "diligence", "committed", "passed"],
   },
   {
     id: "hiring",
-    label: "Hiring",
-    description:
-      "Candidates for open roles. One file per candidate, with role, source, and next step.",
+    label: msg("Hiring"),
+    description: `${msg("Candidates for open roles.")} ${msg("One file per candidate, with role, source, and next step.")}`,
     stages: ["sourced", "screen", "interview", "offer", "hired", "declined"],
   },
 ];
@@ -130,17 +128,122 @@ export function fieldChanges(original: CompanyBrainFields, rows: ReadonlyArray<F
   return { set, unset };
 }
 
-export function describeBrainSource(source: CompanyBrainSource): string {
-  if (source._tag === "local") return "Only on this machine";
-  const repo = source.remoteUrl
+export function describeBrainSource(
+  source: CompanyBrainSource,
+  resolve: MessageResolver = m,
+): string {
+  if (source._tag === "local") return resolve(msg("Only on this machine"));
+  const stripped = source.remoteUrl
     .replace(/^(https?:\/\/|ssh:\/\/)?(git@)?github\.com[:/]/, "")
     .replace(/\.git$/, "");
-  const parts = [
-    source.changes > 0 ? `${source.changes} change${source.changes === 1 ? "" : "s"} here` : null,
-    source.ahead > 0 ? `${source.ahead} to push` : null,
-    source.behind > 0 ? `${source.behind} to pull` : null,
-  ].filter((part) => part !== null);
-  return `${repo || "Git repo"} · ${parts.length > 0 ? parts.join(" · ") : "up to date"}`;
+  const repo = stripped.length > 0 ? stripped : resolve(msg("Git repo"));
+  const { changes, ahead, behind } = source;
+  if (changes === 0 && ahead === 0 && behind === 0) return resolve(msg`${{ repo }} · up to date`);
+  if (changes > 0 && ahead > 0 && behind > 0) {
+    return resolve(
+      msg`${{ repo }} · ${plural(
+        { changes },
+        {
+          one: part`${{ changes }} change here`,
+          other: part`${{ changes }} changes here`,
+        },
+      )} · ${plural(
+        { ahead },
+        {
+          one: part`${{ ahead }} to push`,
+          other: part`${{ ahead }} to push`,
+        },
+      )} · ${plural(
+        { behind },
+        {
+          one: part`${{ behind }} to pull`,
+          other: part`${{ behind }} to pull`,
+        },
+      )}`,
+    );
+  }
+  if (changes > 0 && ahead > 0) {
+    return resolve(
+      msg`${{ repo }} · ${plural(
+        { changes },
+        {
+          one: part`${{ changes }} change here`,
+          other: part`${{ changes }} changes here`,
+        },
+      )} · ${plural(
+        { ahead },
+        {
+          one: part`${{ ahead }} to push`,
+          other: part`${{ ahead }} to push`,
+        },
+      )}`,
+    );
+  }
+  if (changes > 0 && behind > 0) {
+    return resolve(
+      msg`${{ repo }} · ${plural(
+        { changes },
+        {
+          one: part`${{ changes }} change here`,
+          other: part`${{ changes }} changes here`,
+        },
+      )} · ${plural(
+        { behind },
+        {
+          one: part`${{ behind }} to pull`,
+          other: part`${{ behind }} to pull`,
+        },
+      )}`,
+    );
+  }
+  if (ahead > 0 && behind > 0) {
+    return resolve(
+      msg`${{ repo }} · ${plural(
+        { ahead },
+        {
+          one: part`${{ ahead }} to push`,
+          other: part`${{ ahead }} to push`,
+        },
+      )} · ${plural(
+        { behind },
+        {
+          one: part`${{ behind }} to pull`,
+          other: part`${{ behind }} to pull`,
+        },
+      )}`,
+    );
+  }
+  if (changes > 0) {
+    return resolve(
+      msg`${{ repo }} · ${plural(
+        { changes },
+        {
+          one: part`${{ changes }} change here`,
+          other: part`${{ changes }} changes here`,
+        },
+      )}`,
+    );
+  }
+  if (ahead > 0) {
+    return resolve(
+      msg`${{ repo }} · ${plural(
+        { ahead },
+        {
+          one: part`${{ ahead }} to push`,
+          other: part`${{ ahead }} to push`,
+        },
+      )}`,
+    );
+  }
+  return resolve(
+    msg`${{ repo }} · ${plural(
+      { behind },
+      {
+        one: part`${{ behind }} to pull`,
+        other: part`${{ behind }} to pull`,
+      },
+    )}`,
+  );
 }
 
 export function brainFailure(cause: Cause.Cause<unknown>): {

@@ -11,7 +11,7 @@ import {
   ConnectorTool,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -201,7 +201,7 @@ const make = Effect.fn("Connectors.make")(function* (options: ConnectorsOptions)
   const { open, google, oauthFetch } = options;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const config = yield* ServerConfig.ServerConfig;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
 
@@ -213,8 +213,7 @@ const make = Effect.fn("Connectors.make")(function* (options: ConnectorsOptions)
   // The MCP SDK saves refreshed tokens from a promise callback.
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
 
-  const randomHex = (bytes: number) =>
-    crypto.randomBytes(bytes).pipe(Effect.orDie, Effect.map(Hex.encode));
+  const randomHex = (bytes: number) => crypto.randomBytes(bytes).pipe(Effect.map(Hex.encode));
 
   const readRecords = Effect.fn("Connectors.readRecords")(function* () {
     const text = yield* fileSystem.readFileString(connectorsPath).pipe(

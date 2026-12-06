@@ -1,6 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AuthFilesystemReadScope, type ProviderDriverKind } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { T, useGT, Var } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 
@@ -25,6 +26,7 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { groupNeedsYou } from "./needsYou.logic";
 
 export function NeedsYouPage() {
+  const gt = useGT();
   const threads = useThreadShells();
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById);
   const sections = groupNeedsYou(threads, (thread) =>
@@ -47,9 +49,14 @@ export function NeedsYouPage() {
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <WorkspacePageHeader electron={isElectron} className="bg-background">
-        <WorkspaceBreadcrumb ariaLabel="Needs you" className="overflow-hidden">
+        <WorkspaceBreadcrumb
+          ariaLabel={gt({ context: "page of threads waiting on the user" })`Needs you`}
+          className="overflow-hidden"
+        >
           <WorkspaceBreadcrumbItem current>
-            <h1 className="truncate">Needs you</h1>
+            <h1 className="truncate">
+              <T context="page of threads waiting on the user">Needs you</T>
+            </h1>
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
       </WorkspacePageHeader>
@@ -58,9 +65,13 @@ export function NeedsYouPage() {
           {sections.length === 0 ? (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>No threads need you</EmptyTitle>
+                <EmptyTitle>
+                  <T>No threads need you</T>
+                </EmptyTitle>
                 <EmptyDescription>
-                  Approvals, questions, failures, and finished work from every agent show up here.
+                  <T>
+                    Approvals, questions, failures, and finished work from every agent show up here.
+                  </T>
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -160,7 +171,9 @@ function CompanyDraftsList({
   return (
     <section aria-labelledby={sectionId} className="flex flex-col gap-2">
       <h2 id={sectionId} className="text-sm font-medium text-muted-foreground">
-        Drafts to send · {company.displayName} · {waiting.length}
+        <T>
+          Drafts to send · <Var>{company.displayName}</Var> · <Var>{waiting.length}</Var>
+        </T>
       </h2>
       <ul className="flex flex-col rounded-xl border border-border/60 bg-card p-1.5">
         {waiting.map((draft) => (
@@ -180,7 +193,9 @@ function CompanyDraftsList({
               className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               <span className="min-w-0 flex-1 truncate">
-                {draft.subject || firstLine(draft.body) || "Untitled draft"}
+                {draft.subject || firstLine(draft.body) || (
+                  <T context="a draft with no subject">Untitled draft</T>
+                )}
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">
                 {draft.channel === "email" && draft.to
@@ -190,7 +205,13 @@ function CompanyDraftsList({
               <span
                 className={`shrink-0 text-xs ${draft.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}
               >
-                {draft.status === "failed" ? "Failed" : `by ${draft.createdBy}`}
+                {draft.status === "failed" ? (
+                  <T context="the draft failed to send">Failed</T>
+                ) : (
+                  <T context="who created the draft">
+                    by <Var>{draft.createdBy}</Var>
+                  </T>
+                )}
               </span>
             </button>
           </li>

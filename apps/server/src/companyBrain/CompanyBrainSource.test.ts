@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { type OrchestrationProjectShell, ProjectId } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -47,6 +48,7 @@ const sourceFor = (root: string, vcs: VcsProcess.VcsProcess["Service"]) =>
           discardClone: () => Effect.void,
         }),
         ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-brain-source-state-" }),
+        SecureRandom.layerWebCrypto,
       ),
     ),
   );

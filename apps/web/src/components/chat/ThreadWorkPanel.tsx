@@ -17,9 +17,11 @@ import {
   MessageSquareIcon,
   type LucideIcon,
 } from "lucide-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { m } from "~/i18n/messages";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -94,6 +96,8 @@ function ThreadWorkSection(
     readonly drafts: ReadonlyMap<string, CompanyDraft> | null;
   },
 ) {
+  const gt = useGT();
+  const messages = useMessages();
   const threadRef = scopeThreadRef(props.environmentId, props.threadId);
   const openLink = useOpenLink(threadRef);
   const { resolvedTheme } = useTheme();
@@ -112,7 +116,7 @@ function ThreadWorkSection(
       openLink(target.url, { event }).catch((error: unknown) =>
         toastManager.add({
           type: "error",
-          title: "Unable to open link",
+          title: m(msg("Unable to open link")),
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -124,15 +128,19 @@ function ThreadWorkSection(
   };
 
   return (
-    <ThreadDetailsSection headingId="thread-details-work-heading" title="Work">
+    <ThreadDetailsSection
+      headingId="thread-details-work-heading"
+      title={gt({ context: "noun, work this thread did outside the code" })`Work`}
+    >
       <div className="flex flex-col gap-1">
         {WORK_ACTIVITY_KINDS.map(({ kind, title }) => {
           const group = props.items.filter((item) => kindOf(item) === kind);
           if (group.length === 0) return null;
+          const kindLabel = messages(title);
           return (
-            <div key={kind} role="group" aria-label={title}>
+            <div key={kind} role="group" aria-label={kindLabel}>
               <div className="px-2.5 pt-1 pb-0.5 text-2xs font-medium text-muted-foreground/80 select-none">
-                {title}
+                {kindLabel}
               </div>
               <ul className="m-0 list-none p-0">
                 {group.slice(0, MAX_ROWS_PER_KIND).map((item) => {

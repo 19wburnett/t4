@@ -218,7 +218,7 @@ it.effect("answers a shared conversation's turn with preloaded replies, not the 
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         yield* hub.preload({ instanceId, threadId, replies: ["Here is a draft.", "Want edits?"] });
         const answered = yield* watch(
-          (event) => event.type === "run.updated" && event.payload.status === "waiting",
+          (event) => event.type === "run.updated" && event.payload.status === "completed",
         );
         yield* start;
         yield* Fiber.join(answered);

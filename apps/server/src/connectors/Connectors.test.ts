@@ -5,6 +5,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorSaveInput } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -235,6 +236,7 @@ const withConnectors = <A, E>(
         ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-connectors-state-" }),
       ),
       Layer.provideMerge(NodeServices.layer),
+      Layer.provideMerge(SecureRandom.layerWebCrypto),
     );
     return yield* Effect.gen(function* () {
       const connectors = yield* Connectors.Connectors;

@@ -2,18 +2,19 @@ import type { ThreadStructureTurnItem } from "@t3tools/client-runtime/state/mode
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import type { ToolActivityIcon } from "@t3tools/contracts";
 import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { msg, type Msg } from "gt-react";
 
 import { COMPANY_DIR } from "../companyHub/companyHub.logic";
 
 /** What a thread touched outside the code: the card shows these for cowork threads. */
 export type WorkActivityKind = "email" | "social" | "browser" | "documents" | "apps";
 
-export const WORK_ACTIVITY_KINDS: ReadonlyArray<{ kind: WorkActivityKind; title: string }> = [
-  { kind: "email", title: "Email" },
-  { kind: "social", title: "Social" },
-  { kind: "browser", title: "Browser" },
-  { kind: "documents", title: "Documents" },
-  { kind: "apps", title: "Apps and connectors" },
+export const WORK_ACTIVITY_KINDS: ReadonlyArray<{ kind: WorkActivityKind; title: string | Msg }> = [
+  { kind: "email", title: msg({ context: "noun, email the thread sent" })`Email` },
+  { kind: "social", title: msg({ context: "noun, social media the thread used" })`Social` },
+  { kind: "browser", title: msg({ context: "noun, websites the thread opened" })`Browser` },
+  { kind: "documents", title: msg({ context: "noun, documents the thread edited" })`Documents` },
+  { kind: "apps", title: msg`Apps and connectors` },
 ];
 
 export type WorkActivityTarget =

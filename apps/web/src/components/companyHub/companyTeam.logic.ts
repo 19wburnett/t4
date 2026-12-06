@@ -9,6 +9,7 @@ import {
   type EmployeeProvider,
   employeeProviderOf,
 } from "@t3tools/shared/companyTeam";
+import { msg } from "gt-react";
 
 import { BRIDGE_AGENTS, type WorkTaskTarget } from "./companyHub.logic";
 
@@ -40,7 +41,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "sdr",
     role: "SDR",
     provider: "muse",
-    summary: "Finds leads, writes sequences, and follows up",
+    summary: msg("Finds leads, writes sequences, and follows up"),
     collections: ["people", "companies", "deals"],
     channels: ["email", "social"],
     instructions:
@@ -50,7 +51,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "social",
     role: "Social manager",
     provider: "grok",
-    summary: "Plans and drafts posts for every channel",
+    summary: msg("Plans and drafts posts for every channel"),
     collections: ["people", "companies"],
     channels: ["social"],
     instructions:
@@ -60,7 +61,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "support",
     role: "Support",
     provider: "muse",
-    summary: "Answers customers and flags product issues",
+    summary: msg("Answers customers and flags product issues"),
     collections: ["people", "companies"],
     channels: ["email"],
     instructions:
@@ -70,7 +71,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "recruiter",
     role: "Recruiter",
     provider: "muse",
-    summary: "Sources candidates and keeps hiring moving",
+    summary: msg("Sources candidates and keeps hiring moving"),
     collections: ["hiring", "people"],
     channels: ["email"],
     instructions:
@@ -80,7 +81,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "chief-of-staff",
     role: "Chief of staff",
     provider: "muse",
-    summary: "Keeps priorities, follow-ups, and briefs moving",
+    summary: msg("Keeps priorities, follow-ups, and briefs moving"),
     collections: ["people", "companies", "deals", "fundraising", "hiring"],
     channels: ["email"],
     instructions:
@@ -90,7 +91,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "bookkeeper",
     role: "Bookkeeper",
     provider: "claude",
-    summary: "Keeps the books tidy and flags what needs you",
+    summary: msg("Keeps the books tidy and flags what needs you"),
     collections: ["companies", "deals"],
     channels: ["email"],
     instructions:
@@ -100,7 +101,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "designer",
     role: "Designer",
     provider: "claude",
-    summary: "Makes pages, decks, and graphics on brand",
+    summary: msg("Makes pages, decks, and graphics on brand"),
     collections: ["companies"],
     channels: [],
     instructions:
@@ -110,7 +111,7 @@ export const EMPLOYEE_TEMPLATES: ReadonlyArray<EmployeeTemplate> = [
     id: "engineer",
     role: "Engineer",
     provider: "claude",
-    summary: "Ships product changes and fixes",
+    summary: msg("Ships product changes and fixes"),
     collections: ["companies", "deals"],
     channels: [],
     instructions:

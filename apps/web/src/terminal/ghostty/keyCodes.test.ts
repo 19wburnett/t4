@@ -31,13 +31,14 @@ describe("ghosttyKeyForCode", () => {
 });
 
 describe("ghosttyKeyForEvent", () => {
-  it("prefers recognized physical codes over logical keys", () => {
-    expect(ghosttyKeyForEvent({ code: "Delete", key: "Backspace" })).toBe(
-      ghosttyKeyForCode("Delete"),
-    );
+  it("keeps physical codes for numpad, modifiers, and characters", () => {
     expect(ghosttyKeyForEvent({ code: "NumpadEnter", key: "Enter" })).toBe(
       ghosttyKeyForCode("NumpadEnter"),
     );
+    expect(ghosttyKeyForEvent({ code: "ShiftLeft", key: "Shift" })).toBe(
+      ghosttyKeyForCode("ShiftLeft"),
+    );
+    expect(ghosttyKeyForEvent({ code: "KeyQ", key: "a" })).toBe(ghosttyKeyForCode("KeyQ"));
   });
 });
 
@@ -49,6 +50,16 @@ describe("ghosttyConsumedMods", () => {
     expect(ghosttyConsumedMods({ ...shifted, ctrlKey: true })).toBe(0);
     expect(ghosttyConsumedMods({ ...shifted, key: "Tab" })).toBe(0);
     expect(ghosttyConsumedMods({ ...shifted, key: " " })).toBe(1);
+    expect(ghosttyConsumedMods({ ...shifted, altKey: true }, "Linux x86_64")).toBe(0);
+  });
+
+  it("consumes macOS Option when it produced a character", () => {
+    const option = { ...shifted, altKey: true, key: "[", shiftKey: false };
+    expect(ghosttyConsumedMods(option, "MacIntel")).toBe(1 << 2);
+    expect(ghosttyConsumedMods({ ...option, shiftKey: true }, "MacIntel")).toBe(1 | (1 << 2));
+    expect(ghosttyConsumedMods({ ...option, key: "ArrowLeft" }, "MacIntel")).toBe(0);
+    expect(ghosttyConsumedMods({ ...option, ctrlKey: true }, "MacIntel")).toBe(0);
+    expect(ghosttyConsumedMods({ ...option, metaKey: true }, "MacIntel")).toBe(0);
   });
 });
 

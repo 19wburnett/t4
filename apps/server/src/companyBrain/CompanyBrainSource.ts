@@ -8,7 +8,7 @@ import {
   SourceControlProviderKind,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -61,7 +61,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const repositories = yield* SourceControlRepositoryService.SourceControlRepositoryService;
   const vcs = yield* VcsProcess.VcsProcess;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   // Connecting, syncing and disconnecting all rewrite the folder or its history.
   const busy = yield* Semaphore.make(1);
 
@@ -228,7 +228,7 @@ const make = Effect.gen(function* () {
           }
           const staging = path.join(
             root,
-            `.${BRAIN_DIR}-connect-${Hex.encode(yield* crypto.randomBytes(4).pipe(Effect.orDie))}`,
+            `.${BRAIN_DIR}-connect-${Hex.encode(yield* crypto.randomBytes(4))}`,
           );
           yield* repositories
             .cloneRepository({

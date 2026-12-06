@@ -8,8 +8,11 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { EMPLOYEE_PROVIDER_LABELS, TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import { AsyncResult } from "effect/reactivity";
+import { msg, T, useGT, Var } from "gt-react";
 import { ArrowRightIcon, PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
+
+import { m } from "~/i18n/messages";
 
 import { companyBrainEnvironment } from "~/state/companyBrain";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -29,6 +32,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Textarea } from "../ui/textarea";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { brainFailure } from "./companyBrain.logic";
+import { COMPANY_DIR } from "./companyHub.logic";
 import {
   EMPLOYEE_TEMPLATES,
   type Employee,
@@ -87,7 +91,7 @@ export function CompanyTeamSection(props: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not start the team",
+            title: m(msg("Could not start the team")),
             description: brainFailure(created.cause).message,
           }),
         );
@@ -109,7 +113,7 @@ export function CompanyTeamSection(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not hire",
+          title: m(msg("Could not hire")),
           description: brainFailure(saved.cause).message,
         }),
       );
@@ -120,7 +124,7 @@ export function CompanyTeamSection(props: {
     <section aria-labelledby="company-hub-team" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="company-hub-team" className="text-sm font-medium text-muted-foreground">
-          Team
+          <T>Team</T>
         </h2>
         <Menu>
           <MenuTrigger
@@ -134,7 +138,7 @@ export function CompanyTeamSection(props: {
             }
           >
             <PlusIcon aria-hidden />
-            Hire
+            <T context="verb">Hire</T>
           </MenuTrigger>
           <MenuPopup align="end">
             {EMPLOYEE_TEMPLATES.map((template) => (
@@ -160,11 +164,18 @@ export function CompanyTeamSection(props: {
             <EmptyMedia variant="icon">
               <UsersIcon />
             </EmptyMedia>
-            <EmptyTitle>No team yet</EmptyTitle>
+            <EmptyTitle>
+              <T>No team yet</T>
+            </EmptyTitle>
             <EmptyDescription>
-              Hire an AI employee for a job you keep doing. Each one is a record in{" "}
-              <span className="whitespace-nowrap">company/{TEAM_COLLECTION}/</span> with its role
-              and instructions, so it can work from the same brain as everyone else.
+              <T>Hire an AI employee for a job you keep doing.</T>{" "}
+              <T>
+                Each one is a record in{" "}
+                <Var>
+                  {COMPANY_DIR}/{TEAM_COLLECTION}/
+                </Var>{" "}
+                with its role and instructions, so it can work from the same brain as everyone else.
+              </T>
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -197,8 +208,13 @@ function TeamRoster(props: {
     <>
       {records.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Hire someone with <span className="font-medium">Hire</span>. Their instructions live in
-          their record, so you can change how they work in Company brain.
+          <T>
+            Hire someone with <span className="font-medium">Hire</span>.
+          </T>{" "}
+          <T>
+            Their instructions live in their record, so you can change how they work in Company
+            brain.
+          </T>
         </p>
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
@@ -238,11 +254,13 @@ function EmployeeCard(props: {
       <span className="text-xs text-muted-foreground">{employee.role}</span>
       {collections.length > 0 ? (
         <span className="truncate text-xs text-muted-foreground">
-          Works with {collections.join(", ")}
+          <T>
+            Works with <Var>{collections.join(", ")}</Var>
+          </T>
         </span>
       ) : null}
       <Button size="xs" variant="outline" className="mt-1 self-start" onClick={props.onAsk}>
-        New thread
+        <T>New thread</T>
         <ArrowRightIcon aria-hidden />
       </Button>
     </div>
@@ -269,6 +287,7 @@ export function AskEmployeeDialog(props: {
   const startBotThread = useStartBotThread();
   const [task, setTask] = useState("");
   const [starting, setStarting] = useState(false);
+  const gt = useGT();
 
   const submit = async () => {
     if (task.trim() === "" || starting) return;
@@ -292,17 +311,23 @@ export function AskEmployeeDialog(props: {
     >
       <DialogPopup className="max-w-xl">
         <DialogHeader>
-          <DialogTitle>New thread with {props.employee.name}</DialogTitle>
+          <DialogTitle>
+            <T>
+              New thread with <Var>{props.employee.name}</Var>
+            </T>
+          </DialogTitle>
           <DialogDescription>
-            {props.employee.name} works on it with their instructions and the company brain, and can
-            message teammates for help.
+            <T>
+              <Var>{props.employee.name}</Var> works on it with their instructions and the company
+              brain, and can message teammates for help.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <Textarea
             autoFocus
-            aria-label="What should they do?"
-            placeholder={`What should ${props.employee.name} do?`}
+            aria-label={gt`What should they do?`}
+            placeholder={gt`What should ${{ name: props.employee.name }} do?`}
             value={task}
             onChange={(event) => setTask(event.target.value)}
             onKeyDown={(event) => {
@@ -312,9 +337,11 @@ export function AskEmployeeDialog(props: {
           />
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" size="sm" />}>Cancel</DialogClose>
+          <DialogClose render={<Button variant="outline" size="sm" />}>
+            <T context="verb">Cancel</T>
+          </DialogClose>
           <Button size="sm" disabled={task.trim() === "" || starting} onClick={() => void submit()}>
-            Start
+            <T context="verb">Start</T>
           </Button>
         </DialogFooter>
       </DialogPopup>

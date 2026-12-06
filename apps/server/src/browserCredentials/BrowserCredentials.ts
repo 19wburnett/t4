@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts";
 import { OnePasswordSecretProviderConfig } from "@t3tools/secret-provider-onepassword/shared/definition";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -99,7 +99,7 @@ export class BrowserCredentials extends Context.Service<
 const make = Effect.gen(function* () {
   const store = yield* ServerSecretStore.ServerSecretStore;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const cliServices = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner>();
   const lock = yield* Semaphore.make(1);
   // Every write goes through this service, so the decoded store is kept after the first read.
@@ -153,7 +153,7 @@ const make = Effect.gen(function* () {
   const newId = (previous: string | undefined) =>
     previous === undefined
       ? crypto
-          .randomUUIDv4()
+          .uuidV4()
           .pipe(
             Effect.mapError(
               (cause) => new BrowserCredentialError({ reason: "store_failed", cause }),

@@ -10,8 +10,11 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { PlusIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { useState } from "react";
+
+import { m } from "~/i18n/messages";
 
 import { ensureLocalApi } from "~/localApi";
 import { companyBrainEnvironment } from "~/state/companyBrain";
@@ -47,6 +50,7 @@ import {
   STARTER_COLLECTIONS,
   tableColumns,
 } from "./companyBrain.logic";
+import { COMPANY_DIR } from "./companyHub.logic";
 
 interface BrainTarget {
   readonly environmentId: EnvironmentId;
@@ -79,6 +83,7 @@ export function CompanyBrainRecordsSection(props: BrainTarget) {
   const missingStarters = STARTER_COLLECTIONS.filter(
     (starter) => !collections.some((collection) => collection.id === starter.id),
   );
+  const messages = useMessages();
 
   const addCollection = async (input: {
     readonly id: string;
@@ -120,16 +125,18 @@ export function CompanyBrainRecordsSection(props: BrainTarget) {
             render={<Button size="xs" variant="ghost" className="ml-auto" disabled={!canWrite} />}
           >
             <PlusIcon aria-hidden />
-            Collection
+            <T>Collection</T>
           </MenuTrigger>
           <MenuPopup align="end">
             {missingStarters.map((starter) => (
               <MenuItem key={starter.id} onClick={() => void addCollection(starter)}>
-                {starter.label}
+                {messages(starter.label)}
               </MenuItem>
             ))}
             {missingStarters.length > 0 ? <MenuSeparator /> : null}
-            <MenuItem onClick={() => setAddingCustom(true)}>Other…</MenuItem>
+            <MenuItem onClick={() => setAddingCustom(true)}>
+              <T>Other…</T>
+            </MenuItem>
           </MenuPopup>
         </Menu>
       </div>
@@ -139,8 +146,11 @@ export function CompanyBrainRecordsSection(props: BrainTarget) {
         </p>
       ) : listing._tag === "Initial" ? null : active === null ? (
         <p className="text-sm text-muted-foreground">
-          Keep people, deals, investors, and candidates here as files in company/, one folder per
-          collection. Agents look them up and update them with t3_brain_find and t3_brain_save.
+          <T>
+            Keep people, deals, investors, and candidates here as files in <Var>{COMPANY_DIR}</Var>
+            /, one folder per collection.
+          </T>{" "}
+          <T>Agents look them up and update them with t3_brain_find and t3_brain_save.</T>
         </p>
       ) : (
         <CollectionView key={active.id} {...props} collection={active} canWrite={canWrite} />
@@ -170,6 +180,7 @@ function CollectionView(
   const [view, setView] = useState<"board" | "table">(hasStages ? "board" : "table");
   const [editing, setEditing] = useState<Editing | null>(null);
   const records = AsyncResult.getOrElse(listing, () => null);
+  const gt = useGT();
 
   return (
     <div className="flex flex-col gap-2">
@@ -183,14 +194,18 @@ function CollectionView(
         )}
         {hasStages ? (
           <ToggleGroup
-            aria-label="Records view"
+            aria-label={gt`Records view`}
             value={[view]}
             onValueChange={(next) => {
               if (next[0] === "board" || next[0] === "table") setView(next[0]);
             }}
           >
-            <Toggle value="board">Board</Toggle>
-            <Toggle value="table">Table</Toggle>
+            <Toggle value="board">
+              <T>Board</T>
+            </Toggle>
+            <Toggle value="table">
+              <T>Table</T>
+            </Toggle>
           </ToggleGroup>
         ) : null}
         <Button
@@ -200,7 +215,7 @@ function CollectionView(
           onClick={() => setEditing({ kind: "new", stage: null })}
         >
           <PlusIcon aria-hidden />
-          New
+          <T context="verb">New</T>
         </Button>
       </div>
       {listing._tag === "Failure" ? (
@@ -209,7 +224,10 @@ function CollectionView(
         </p>
       ) : records === null ? null : records.records.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing in {props.collection.label} yet. Add one, or ask an agent to.
+          <T>
+            Nothing in <Var>{props.collection.label}</Var> yet.
+          </T>{" "}
+          <T>Add one, or ask an agent to.</T>
         </p>
       ) : view === "board" && hasStages ? (
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -219,7 +237,13 @@ function CollectionView(
               className="flex w-56 shrink-0 flex-col gap-1.5 rounded-xl border border-border/60 bg-muted/30 p-2"
             >
               <div className="flex items-center gap-1.5 px-1 text-xs font-medium">
-                <span className="truncate capitalize">{column.stage}</span>
+                <span className="truncate capitalize">
+                  {column.stage === NO_STAGE || column.stage === "" ? (
+                    <T>No stage</T>
+                  ) : (
+                    column.stage
+                  )}
+                </span>
                 <span className="tabular-nums text-muted-foreground">{column.records.length}</span>
               </div>
               {column.records.map((record) => (
@@ -244,14 +268,18 @@ function CollectionView(
       )}
       {records?.truncated ? (
         <p className="text-xs text-muted-foreground">
-          Showing the {records.records.length} most recently changed records.
+          <T>
+            Showing the <Var>{records.records.length}</Var> most recently changed records.
+          </T>
         </p>
       ) : null}
       {records !== null && records.malformed.length > 0 ? (
         <Alert variant="warning">
           <TriangleAlertIcon aria-hidden />
           <AlertDescription>
-            <span>These files could not be read as records:</span>
+            <span>
+              <T>These files could not be read as records:</T>
+            </span>
             <ul className="grid gap-0.5">
               {records.malformed.map((file) => (
                 <li key={file.path}>
@@ -309,13 +337,17 @@ function RecordTable(props: {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Name</TableHead>
+            <TableHead>
+              <T>Name</T>
+            </TableHead>
             {props.columns.map((column) => (
               <TableHead key={column}>
                 <span className="capitalize">{column}</span>
               </TableHead>
             ))}
-            <TableHead className="text-right">Changed</TableHead>
+            <TableHead className="text-right">
+              <T>Changed</T>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -431,6 +463,7 @@ function RecordEditor(
   const [body, setBody] = useState(props.record?.body ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const gt = useGT();
 
   const rowsToSave =
     stages.length === 0
@@ -467,7 +500,7 @@ function RecordEditor(
   const remove = async () => {
     if (props.record === null) return;
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      `Delete ${props.record.title}?\nIts file ${props.record.path} is deleted.`,
+      `${m(msg`Delete ${{ title: props.record.title }}?`)}\n${m(msg`Its file ${{ path: props.record.path }} is deleted.`)}`,
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -490,22 +523,24 @@ function RecordEditor(
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {props.record === null ? `New in ${props.collection.label}` : props.record.title}
+            {props.record === null
+              ? gt`New in ${{ label: props.collection.label }}`
+              : props.record.title}
           </DialogTitle>
           <DialogDescription>
             {props.record === null
-              ? `Saved as a file in company/${props.collection.id}/.`
-              : `${props.record.path}${
-                  props.record.updatedAt
-                    ? ` · changed ${formatRelativeTimeLabel(DateTime.formatIso(props.record.updatedAt))}`
-                    : ""
-                }`}
+              ? gt`Saved as a file in ${{ path: `${COMPANY_DIR}/${props.collection.id}/` }}.`
+              : props.record.updatedAt
+                ? gt`${{ path: props.record.path }} · changed ${{ time: formatRelativeTimeLabel(DateTime.formatIso(props.record.updatedAt)) }}`
+                : props.record.path}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="grid gap-4">
             <div className="grid gap-1.5">
-              <Label htmlFor="record-title">Name</Label>
+              <Label htmlFor="record-title">
+                <T>Name</T>
+              </Label>
               <Input
                 id="record-title"
                 value={title}
@@ -516,17 +551,27 @@ function RecordEditor(
             </div>
             {stages.length > 0 ? (
               <div className="grid gap-1.5">
-                <Label>Stage</Label>
+                <Label>
+                  <T context="record field">Stage</T>
+                </Label>
                 <Select
                   value={stage}
                   disabled={!props.canWrite}
                   onValueChange={(value) => setStage(value ?? "")}
                 >
-                  <SelectTrigger aria-label="Stage" size="sm" className="w-48">
-                    <SelectValue>{stage === "" ? NO_STAGE : stage}</SelectValue>
+                  <SelectTrigger
+                    aria-label={gt({ context: "record field" })`Stage`}
+                    size="sm"
+                    className="w-48"
+                  >
+                    <SelectValue>
+                      {stage === "" || stage === NO_STAGE ? <T>No stage</T> : stage}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
-                    <SelectItem value="">{NO_STAGE}</SelectItem>
+                    <SelectItem value="">
+                      <T>No stage</T>
+                    </SelectItem>
                     {[...stages, ...(stage !== "" && !stages.includes(stage) ? [stage] : [])].map(
                       (option) => (
                         <SelectItem key={option} value={option}>
@@ -539,11 +584,13 @@ function RecordEditor(
               </div>
             ) : null}
             <div className="grid gap-1.5">
-              <Label>Fields</Label>
+              <Label>
+                <T>Fields</T>
+              </Label>
               {rows.map((row, index) => (
                 <div key={row.rowId} className="flex items-center gap-1.5">
                   <Input
-                    aria-label="Field name"
+                    aria-label={gt`Field name`}
                     size="sm"
                     className="w-36"
                     value={row.key}
@@ -551,7 +598,7 @@ function RecordEditor(
                     onChange={(event) => updateRow(index, { key: event.target.value })}
                   />
                   <Input
-                    aria-label={`${row.key || "Field"} value`}
+                    aria-label={row.key === "" ? gt`Field value` : gt`${{ key: row.key }} value`}
                     size="sm"
                     className="min-w-0 flex-1"
                     value={row.value}
@@ -561,7 +608,7 @@ function RecordEditor(
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={`Remove ${row.key || "field"}`}
+                    aria-label={row.key === "" ? gt`Remove field` : gt`Remove ${{ key: row.key }}`}
                     disabled={!props.canWrite}
                     onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
                   >
@@ -580,11 +627,13 @@ function RecordEditor(
                 }}
               >
                 <PlusIcon aria-hidden />
-                Add field
+                <T>Add field</T>
               </Button>
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="record-body">Notes</Label>
+              <Label htmlFor="record-body">
+                <T>Notes</T>
+              </Label>
               <Textarea
                 id="record-body"
                 size="lg"
@@ -608,11 +657,11 @@ function RecordEditor(
               disabled={!props.canWrite || busy}
               onClick={() => void remove()}
             >
-              Delete
+              <T context="verb">Delete</T>
             </Button>
           ) : null}
           <Button variant="outline" disabled={busy} onClick={props.onClose}>
-            Cancel
+            <T context="verb">Cancel</T>
           </Button>
           <Button
             disabled={
@@ -621,7 +670,7 @@ function RecordEditor(
             onClick={() => void save()}
           >
             {busy ? <Spinner /> : null}
-            Save
+            <T context="verb">Save</T>
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -650,34 +699,41 @@ function NewCollectionDialog(props: {
   const [stages, setStages] = useState("");
   const [busy, setBusy] = useState(false);
   const id = folderNameOf(label);
+  const gt = useGT();
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && props.onClose()}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>New collection</DialogTitle>
+          <DialogTitle>
+            <T>New collection</T>
+          </DialogTitle>
           <DialogDescription>
             {id
-              ? `A folder at company/${id}/, one file per record.`
-              : "One folder, one file per record."}
+              ? gt`A folder at ${{ path: `${COMPANY_DIR}/${id}/` }}, one file per record.`
+              : gt`One folder, one file per record.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="grid gap-4">
             <div className="grid gap-1.5">
-              <Label htmlFor="collection-label">Name</Label>
+              <Label htmlFor="collection-label">
+                <T>Name</T>
+              </Label>
               <Input
                 id="collection-label"
-                placeholder="Partners"
+                placeholder={gt`Partners`}
                 value={label}
                 autoFocus
                 onChange={(event) => setLabel(event.target.value)}
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="collection-stages">Stages (optional)</Label>
+              <Label htmlFor="collection-stages">
+                <T>Stages (optional)</T>
+              </Label>
               <Input
                 id="collection-stages"
-                placeholder="intro, pilot, signed"
+                placeholder={gt`intro, pilot, signed`}
                 value={stages}
                 onChange={(event) => setStages(event.target.value)}
               />
@@ -686,7 +742,7 @@ function NewCollectionDialog(props: {
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={props.onClose}>
-            Cancel
+            <T context="verb">Cancel</T>
           </Button>
           <Button
             disabled={busy || id === "" || id === "outbox"}
@@ -705,7 +761,7 @@ function NewCollectionDialog(props: {
             }}
           >
             {busy ? <Spinner /> : null}
-            Create
+            <T context="verb">Create</T>
           </Button>
         </DialogFooter>
       </DialogPopup>

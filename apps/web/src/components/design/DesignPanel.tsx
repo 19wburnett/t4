@@ -10,6 +10,7 @@ import {
   SquareArrowOutUpRightIcon,
   type LucideIcon,
 } from "lucide-react";
+import { T, useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
@@ -53,6 +54,7 @@ interface DesignPanelProps {
 
 /** Everything visual the thread made, laid out as artboards. */
 export function DesignPanel(props: DesignPanelProps) {
+  const gt = useGT();
   const rows = useQuietThreadVisibleTurnItems(props.threadRef);
   const designs = deriveThreadDesigns(rows, props.workspaceRoot);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
@@ -72,7 +74,7 @@ export function DesignPanel(props: DesignPanelProps) {
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Back to all designs"
+            aria-label={gt`Back to all designs`}
             onClick={() => setFocusedPath(null)}
           >
             <ArrowLeftIcon />
@@ -80,7 +82,7 @@ export function DesignPanel(props: DesignPanelProps) {
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{focused.name}</span>
           <Button size="sm" variant="ghost" onClick={() => openInFiles(focused)}>
             <SquareArrowOutUpRightIcon />
-            Open file
+            <T context="button, opens the design file">Open file</T>
           </Button>
         </div>
         <DesignView {...props} design={focused} />
@@ -95,10 +97,12 @@ export function DesignPanel(props: DesignPanelProps) {
           <PaletteIcon />
         </EmptyMedia>
         <EmptyHeader>
-          <EmptyTitle>Nothing designed yet</EmptyTitle>
+          <EmptyTitle>
+            <T>Nothing designed yet</T>
+          </EmptyTitle>
           <EmptyDescription>
-            Pages, images, slides and documents this thread makes show up here. Ask for a landing
-            page, a deck, a one-pager or a social graphic.
+            <T>Pages, images, slides and documents this thread makes show up here.</T>{" "}
+            <T>Ask for a landing page, a deck, a one-pager or a social graphic.</T>
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -169,7 +173,11 @@ function Artboard(props: DesignPanelProps & { readonly design: ThreadDesign }) {
 function ArtboardStatus(props: { readonly failed: boolean }) {
   return (
     <div className="flex size-full items-center justify-center text-xs text-muted-foreground">
-      {props.failed ? "Not available" : <Spinner />}
+      {props.failed ? (
+        <T context="the design preview could not be loaded">Not available</T>
+      ) : (
+        <Spinner />
+      )}
     </div>
   );
 }

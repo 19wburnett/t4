@@ -1,5 +1,8 @@
 import { resolvePromptLinkModelSelection } from "@t3tools/client-runtime/prompt-links";
 import { type ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import { msg } from "gt-react";
+
+import { m } from "~/i18n/messages";
 
 /** Lives in the project root so every agent, coding or not, can read it like any other file. */
 export const COMPANY_DIR = "company";
@@ -70,96 +73,96 @@ export interface WorkTaskPreset {
 export const WORK_TASK_PRESETS: ReadonlyArray<WorkTaskPreset> = [
   {
     id: "outbound",
-    label: "Outbound",
-    description: "Find leads and draft a sequence",
+    label: msg("Outbound"),
+    description: msg("Find leads and draft a sequence"),
     target: MUSE,
     prompt:
       "Build an outbound campaign. Find 20 prospects that match our ideal customer profile and save each one with t3_brain_save in the people collection, then draft a 3-step email sequence for them.",
   },
   {
     id: "email",
-    label: "Email",
-    description: "Triage the inbox and draft replies",
+    label: msg("Email"),
+    description: msg("Triage the inbox and draft replies"),
     target: MUSE,
     prompt:
       "Triage my inbox for the accounts in company/CHANNELS.md. Group what needs me, draft replies in our voice, and do not send anything until I approve.",
   },
   {
     id: "social",
-    label: "Social",
-    description: "Draft this week's posts",
+    label: msg("Social"),
+    description: msg("Draft this week's posts"),
     target: GROK_BOT,
     prompt:
       "Draft this week's social posts for the channels in company/CHANNELS.md. Match our voice, give 3 options per post, and do not publish until I approve.",
   },
   {
     id: "customer-success",
-    label: "Customer success",
-    description: "Review open customer issues",
+    label: msg("Customer success"),
+    description: msg("Review open customer issues"),
     target: GROK_BOT,
     prompt:
       "Review open customer conversations and support requests. Summarize who needs a reply, draft the replies, and flag anything that needs a product or code change.",
   },
   {
     id: "growth",
-    label: "Growth",
-    description: "Find the next experiment",
+    label: msg("Growth"),
+    description: msg("Find the next experiment"),
     target: MUSE,
     prompt:
       "Look at where we are and propose the three growth experiments with the best expected return this month. For each, give the hypothesis, the channel, and the first concrete step.",
   },
   {
     id: "investor-update",
-    label: "Investor update",
-    description: "Draft this month's update",
+    label: msg("Investor update"),
+    description: msg("Draft this month's update"),
     target: MUSE,
     prompt:
       "Draft this month's investor update from the numbers, wins, and asks in company/. Save it as company/updates/<month>.md, keep it under one page, and do not send it until I approve.",
   },
   {
     id: "hiring",
-    label: "Hiring",
-    description: "Move candidates forward",
+    label: msg("Hiring"),
+    description: msg("Move candidates forward"),
     target: MUSE,
     prompt:
       "Review the hiring collection. Tell me who is waiting on us, draft the next message for each candidate, and flag anyone who needs a decision from me.",
   },
   {
     id: "metrics",
-    label: "Metrics",
-    description: "Write this week's numbers",
+    label: msg("Metrics"),
+    description: msg("Write this week's numbers"),
     target: MUSE,
     prompt:
       "Pull this week's revenue, signups, and runway from Stripe and our analytics through the browser, then write company/METRICS.md with the numbers, the trend, and what changed since last week.",
   },
   {
     id: "books",
-    label: "Books",
-    description: "Check what we owe and paid",
+    label: msg("Books"),
+    description: msg("Check what we owe and paid"),
     target: CLAUDE,
     prompt:
       "Review invoices, subscriptions, and payments from the last month. List anything unusual, unpaid, or renewing, and save the vendors and amounts in the brain.",
   },
   {
     id: "admin",
-    label: "Admin",
-    description: "Contracts, filings, deadlines",
+    label: msg("Admin"),
+    description: msg("Contracts, filings, deadlines"),
     target: CLAUDE,
     prompt:
       "Check contracts, filings, and renewals due in the next 60 days. Give me the list with dates, what happens if we miss each one, and what you need from me.",
   },
   {
     id: "design",
-    label: "Design",
-    description: "Make a page, deck, or graphic",
+    label: msg("Design"),
+    description: msg("Make a page, deck, or graphic"),
     target: CLAUDE,
     prompt:
       "Make the next design piece we need, following company/DESIGN.md and the design skills on this machine. Show me two directions before you finish one.",
   },
   {
     id: "code",
-    label: "Code",
-    description: "Ship a change to the codebase",
+    label: msg("Code"),
+    description: msg("Ship a change to the codebase"),
     target: { kind: "coding", provider: "claude" },
     prompt: "",
   },
@@ -169,7 +172,8 @@ export const WORK_TASK_PRESETS: ReadonlyArray<WorkTaskPreset> = [
 export function buildWorkTaskPrompt(preset: WorkTaskPreset, hasCompanyBrain: boolean): string {
   if (preset.prompt.length === 0) return "";
   return hasCompanyBrain && preset.target.kind === "coding"
-    ? `Read the files in ${COMPANY_DIR}/ first for who we are, our voice, and our channels.\n\n${preset.prompt}`
+    ? // oxlint-disable-next-line t3code/no-untranslated-copy -- agent prompt
+      `Read the files in ${COMPANY_DIR}/ first for who we are, our voice, and our channels.\n\n${preset.prompt}`
     : preset.prompt;
 }
 
@@ -183,7 +187,11 @@ export function resolveWorkTaskModelSelection(
       provider: target.provider,
       model: null,
     });
-    return resolved ?? { warning: `${target.provider} isn't set up on this machine.` };
+    return (
+      resolved ?? {
+        warning: m(msg`${{ provider: target.provider }} isn't set up on this machine.`),
+      }
+    );
   }
   const { instanceId, displayName } = target.agent;
   return providers.some(
@@ -193,7 +201,7 @@ export function resolveWorkTaskModelSelection(
       provider.enabled,
   )
     ? { selection: { instanceId: ProviderInstanceId.make(instanceId), model: "default" } }
-    : { warning: `${displayName} isn't connected on this machine.` };
+    : { warning: m(msg`${{ name: displayName }} isn't connected on this machine.`) };
 }
 
 export function connectedBridgeAgents(
@@ -233,6 +241,7 @@ export function resolveHandOff(
 }
 
 export function buildHandOffPrompt(threadReference: string, agentName: string): string {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- agent prompt
   return `${threadReference}\n\n${agentName} started this work in the thread above. Read it, then carry the work through here.`;
 }
 
@@ -342,17 +351,6 @@ export function parseBrainSource(input: string): BrainSource | null {
   return { kind: "website", url: url.href };
 }
 
-export function brainSourceLabel(source: BrainSource): string {
-  switch (source.kind) {
-    case "github":
-      return `GitHub repo ${source.repository}`;
-    case "supabase":
-      return "Supabase project";
-    case "website":
-      return `Website ${new URL(source.url).hostname}`;
-  }
-}
-
 /** A coding agent does the import, since it already has git, a browser, and MCP tools like Supabase's. */
 export function buildBrainImportPrompt(source: BrainSource): string {
   const read = {
@@ -360,6 +358,7 @@ export function buildBrainImportPrompt(source: BrainSource): string {
     supabase: `Our company brain lives in the Supabase project at ${source.url}. Use the Supabase MCP tools or CLI to find the tables and storage that describe the company and read them. Only read; change nothing in that project.`,
     website: `Our company brain is the website ${source.url}. Read it, along with the pages it links to that describe the company, such as about, product, pricing, docs, and blog.`,
   }[source.kind];
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- agent prompt
   return `${read}
 
 Then bring what you learn into ${COMPANY_DIR}/ so every agent here can use it:

@@ -2,6 +2,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -29,15 +30,15 @@ import { TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import { employeeFromRecord } from "./companyTeam.logic";
 import { useCompanyMachines, useCompanyRecords } from "./useCompanyRecords";
 
-const OWNER_LABEL = "Owner";
+const OWNER_LABEL = msg("Owner");
 const ROW_LIMIT = 20;
 const OWNER_KEY = "owner";
 
 const VIEW_LABELS: Record<ActivityView, string> = {
-  everyone: "Everyone",
-  person: "People",
-  employee: "AI employees",
-  project: "Projects",
+  everyone: msg("Everyone"),
+  person: msg("People"),
+  employee: msg("AI employees"),
+  project: msg("Projects"),
 };
 
 /**
@@ -65,6 +66,9 @@ export function CompanyActivitySection(props: {
       ? (thread: EnvironmentThreadShell) => machineNames.get(thread.environmentId) ?? ""
       : undefined;
 
+  const gt = useGT();
+  const messages = useMessages();
+  const ownerLabel = messages(OWNER_LABEL);
   const [view, setView] = useState<ActivityView>("everyone");
   const [personKey, setPersonKey] = useState<string>(OWNER_KEY);
   const [employeeKey, setEmployeeKey] = useState<string | null>(null);
@@ -87,10 +91,10 @@ export function CompanyActivitySection(props: {
     <section aria-labelledby="company-hub-activity" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="company-hub-activity" className="text-sm font-medium text-muted-foreground">
-          Activity
+          <T>Activity</T>
         </h2>
         <ToggleGroup
-          aria-label="Activity view"
+          aria-label={gt`Activity view`}
           className="ml-auto"
           value={[view]}
           onValueChange={(next) => {
@@ -107,7 +111,7 @@ export function CompanyActivitySection(props: {
         >
           {(Object.keys(VIEW_LABELS) as ActivityView[]).map((key) => (
             <Toggle key={key} value={key}>
-              {VIEW_LABELS[key]}
+              {messages(VIEW_LABELS[key])}
             </Toggle>
           ))}
         </ToggleGroup>
@@ -121,10 +125,10 @@ export function CompanyActivitySection(props: {
       ) : view === "person" ? (
         <>
           <Picker
-            label="Person"
+            label={gt`Person`}
             value={personKey}
             items={[
-              { value: OWNER_KEY, label: OWNER_LABEL },
+              { value: OWNER_KEY, label: ownerLabel },
               ...members.map((member) => ({ value: member.recordId, label: member.name })),
             ]}
             onChange={setPersonKey}
@@ -132,16 +136,18 @@ export function CompanyActivitySection(props: {
           <ThreadList
             machine={machineOf}
             threads={personThreads(shells, personKey === OWNER_KEY ? null : personKey, credit)}
-            empty="Nothing started yet."
+            empty={gt`Nothing started yet.`}
           />
         </>
       ) : view === "employee" ? (
         selectedEmployee === null ? (
-          <p className="text-sm text-muted-foreground">No AI employees yet. Hire one in Team.</p>
+          <p className="text-sm text-muted-foreground">
+            <T>No AI employees yet.</T> <T>Hire one in Team.</T>
+          </p>
         ) : (
           <>
             <Picker
-              label="AI employee"
+              label={gt`AI employee`}
               value={selectedEmployee.recordId}
               items={employees.map((employee) => ({
                 value: employee.recordId,
@@ -152,15 +158,15 @@ export function CompanyActivitySection(props: {
             <ThreadList
               machine={machineOf}
               threads={employeeThreads(shells, selectedEmployee.recordId)}
-              starter={(thread) => threadStarterName(thread, credit, OWNER_LABEL)}
-              empty={`Nobody has asked ${selectedEmployee.name} for work yet.`}
+              starter={(thread) => threadStarterName(thread, credit, ownerLabel)}
+              empty={gt`Nobody has asked ${{ name: selectedEmployee.name }} for work yet.`}
             />
           </>
         )
       ) : (
         <>
           <Picker
-            label="Project"
+            label={gt`Project`}
             value={projectKey}
             items={projects.map((project) => ({
               value: `${project.environmentId}:${project.id}`,
@@ -174,7 +180,7 @@ export function CompanyActivitySection(props: {
             machine={machineOf}
             threads={projectThreads(shells, projectKey)}
             starter={(thread) => threadStarterName(thread, credit, OWNER_LABEL)}
-            empty="No work in this project yet."
+            empty={gt`No work in this project yet.`}
           />
         </>
       )}
@@ -186,15 +192,21 @@ function ActorCard(props: {
   readonly summary: ActorSummary;
   readonly onOpen: (actor: ActivityActor) => void;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const { actor, latest, active, threads } = props.summary;
   const name =
     actor.kind === "owner"
-      ? OWNER_LABEL
+      ? messages(OWNER_LABEL)
       : actor.kind === "member"
         ? actor.member.name
         : actor.employee.name;
   const kindLabel =
-    actor.kind === "employee" ? actor.employee.role : actor.kind === "owner" ? "You" : "Teammate";
+    actor.kind === "employee"
+      ? actor.employee.role
+      : actor.kind === "owner"
+        ? gt`You`
+        : gt`Teammate`;
   return (
     <button
       type="button"
@@ -207,14 +219,14 @@ function ActorCard(props: {
       </span>
       <span className={cn("text-xs", active > 0 ? "text-foreground" : "text-muted-foreground")}>
         {active > 0
-          ? `${active} active`
+          ? gt`${{ count: active }} active`
           : threads.length > 0
-            ? `${threads.length} thread${threads.length === 1 ? "" : "s"}, none running`
-            : "No work yet"}
+            ? gt`${plural({ count: threads.length }, { one: part`${{ count: threads.length }} thread, none running`, other: part`${{ count: threads.length }} threads, none running` })}`
+            : gt`No work yet`}
       </span>
       {latest !== null ? (
         <span className="w-full truncate text-xs text-muted-foreground">
-          {THREAD_ACTIVITY_LABELS[threadActivity(latest)]} · {latest.title}
+          {messages(THREAD_ACTIVITY_LABELS[threadActivity(latest)])} · {latest.title}
         </span>
       ) : null}
     </button>
@@ -255,6 +267,7 @@ function ThreadList(props: {
   readonly starter?: (thread: EnvironmentThreadShell) => string;
   readonly empty: string;
 }) {
+  const messages = useMessages();
   const navigate = useNavigate();
   if (props.threads.length === 0) {
     return <p className="text-sm text-muted-foreground">{props.empty}</p>;
@@ -283,7 +296,7 @@ function ThreadList(props: {
                   activity === "failed" && "text-destructive",
                 )}
               >
-                {THREAD_ACTIVITY_LABELS[activity]}
+                {messages(THREAD_ACTIVITY_LABELS[activity])}
               </span>
               <span className="min-w-0 flex-1 truncate">{thread.title}</span>
               {props.machine ? (
@@ -305,7 +318,9 @@ function ThreadList(props: {
       })}
       {props.threads.length > ROW_LIMIT ? (
         <li className="px-1.5 pt-1 text-xs text-muted-foreground">
-          And {props.threads.length - ROW_LIMIT} more
+          <T>
+            And <Var>{props.threads.length - ROW_LIMIT}</Var> more
+          </T>
         </li>
       ) : null}
     </ul>

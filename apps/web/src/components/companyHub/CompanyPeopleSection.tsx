@@ -1,5 +1,5 @@
 import {
-  CompanyMemberAccessError,
+  isCompanyMemberAccessError,
   memberAccess,
 } from "@t3tools/client-runtime/state/companyMembers";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -13,8 +13,11 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import { msg, T, useGT, Var } from "gt-react";
 import { CheckIcon, CopyIcon, EllipsisIcon, UserPlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
+
+import { m } from "~/i18n/messages";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { authAccessListAtom } from "~/state/auth";
@@ -57,9 +60,9 @@ import { useCompanyMachines } from "./useCompanyRecords";
 
 /** Our own failures explain themselves; anything else is a transport problem. */
 const failureMessage = (error: unknown) =>
-  error instanceof CompanyMemberAccessError
+  isCompanyMemberAccessError(error)
     ? error.message
-    : "Could not reach this machine. Check that it is online and try again.";
+    : `${m(msg("Could not reach this machine."))} ${m(msg("Check that it is online and try again."))}`;
 
 const errorToast = (title: string, description: string) =>
   toastManager.add(stackedThreadToast({ type: "error", title, description }));
@@ -87,12 +90,12 @@ export function CompanyPeopleSection(props: {
     <section aria-labelledby="company-hub-people" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="company-hub-people" className="text-sm font-medium text-muted-foreground">
-          People
+          <T>People</T>
         </h2>
         {canManage ? (
           <Button size="xs" variant="ghost" className="ml-auto" onClick={() => setInviting(true)}>
             <UserPlusIcon aria-hidden />
-            Invite
+            <T context="verb">Invite</T>
           </Button>
         ) : null}
       </div>
@@ -106,10 +109,15 @@ export function CompanyPeopleSection(props: {
             <EmptyMedia variant="icon">
               <UsersIcon />
             </EmptyMedia>
-            <EmptyTitle>Just you so far</EmptyTitle>
+            <EmptyTitle>
+              <T>Just you so far</T>
+            </EmptyTitle>
             <EmptyDescription>
-              Invite a teammate to work on this machine. They get a link that signs them in as
-              themselves, so everyone can see who started what.
+              <T>Invite a teammate to work on this machine.</T>{" "}
+              <T>
+                They get a link that signs them in as themselves, so everyone can see who started
+                what.
+              </T>
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -149,7 +157,9 @@ function PeopleRoster(props: {
   if (members.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        Invite someone with <span className="font-medium">Invite</span>.
+        <T>
+          Invite someone with <span className="font-medium">Invite</span>.
+        </T>
       </p>
     );
   }
@@ -180,7 +190,11 @@ function MemberCard(props: {
     <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{props.member.name}</span>
-        {props.member.role === "admin" ? <Badge variant="secondary">Admin</Badge> : null}
+        {props.member.role === "admin" ? (
+          <Badge variant="secondary">
+            <T context="role">Admin</T>
+          </Badge>
+        ) : null}
         {props.actions}
       </div>
       {props.member.email !== "" ? (
@@ -213,17 +227,18 @@ function ManagedMemberCard(props: {
   });
   const [linkFor, setLinkFor] = useState<Member | null>(null);
   const [removing, setRemoving] = useState(false);
+  const gt = useGT();
 
   const status =
     held === null
       ? undefined
       : held.sessions.some((session) => session.connected)
-        ? "Online"
+        ? gt({ context: "presence" })`Online`
         : held.sessions.length > 0
-          ? "Signed in"
+          ? gt({ context: "presence" })`Signed in`
           : held.pairingLinks.length > 0
-            ? "Invite not used yet"
-            : "No access on this machine";
+            ? gt`Invite not used yet`
+            : gt`No access on this machine`;
 
   // Access on every company machine goes first, so the record never outlives it unnoticed.
   const remove = async () => {
@@ -233,7 +248,10 @@ function ManagedMemberCard(props: {
         input: { sessionIds: machine.sessionIds, pairingLinkIds: machine.pairingLinkIds },
       });
       if (revoked._tag === "Failure") {
-        errorToast("Could not remove access", failureMessage(squashAtomCommandFailure(revoked)));
+        errorToast(
+          m(msg("Could not remove access")),
+          failureMessage(squashAtomCommandFailure(revoked)),
+        );
         return;
       }
     }
@@ -247,7 +265,10 @@ function ManagedMemberCard(props: {
     });
     setRemoving(false);
     if (deleted._tag === "Failure") {
-      errorToast("Access removed, but the record stayed", brainFailure(deleted.cause).message);
+      errorToast(
+        m(msg("Access removed, but the record stayed")),
+        brainFailure(deleted.cause).message,
+      );
     }
   };
 
@@ -259,14 +280,16 @@ function ManagedMemberCard(props: {
         actions={
           <Menu>
             <MenuTrigger
-              render={<Button size="icon-xs" variant="ghost" aria-label="Teammate actions" />}
+              render={<Button size="icon-xs" variant="ghost" aria-label={gt`Teammate actions`} />}
             >
               <EllipsisIcon aria-hidden />
             </MenuTrigger>
             <MenuPopup align="end">
-              <MenuItem onClick={() => setLinkFor(props.member)}>New invite link</MenuItem>
+              <MenuItem onClick={() => setLinkFor(props.member)}>
+                <T>New invite link</T>
+              </MenuItem>
               <MenuItem variant="destructive" onClick={() => setRemoving(true)}>
-                Remove from company
+                <T>Remove from company</T>
               </MenuItem>
             </MenuPopup>
           </Menu>
@@ -282,29 +305,43 @@ function ManagedMemberCard(props: {
       <Dialog open={removing} onOpenChange={setRemoving}>
         <DialogPopup className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Remove {props.member.name}?</DialogTitle>
+            <DialogTitle>
+              <T>
+                Remove <Var>{props.member.name}</Var>?
+              </T>
+            </DialogTitle>
             <DialogDescription>
-              Signs them out of the company's machines, cancels unused invite links and deletes
-              their record. Threads they started stay, so you can still read and continue them.
+              <T>
+                Signs them out of the company's machines, cancels unused invite links and deletes
+                their record.
+              </T>{" "}
+              <T>Threads they started stay, so you can still read and continue them.</T>
             </DialogDescription>
           </DialogHeader>
           {plan.unchecked.length > 0 ? (
             <DialogPanel>
               <p className="text-sm text-muted-foreground">
-                Couldn't check {plan.unchecked.join(", ")}. Any access they have there stays until
-                an admin of that machine takes it away under Machines.
+                <T>
+                  Couldn't check <Var>{plan.unchecked.join(", ")}</Var>.
+                </T>{" "}
+                <T>
+                  Any access they have there stays until an admin of that machine takes it away
+                  under Machines.
+                </T>
               </p>
             </DialogPanel>
           ) : null}
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" size="sm" />}>Cancel</DialogClose>
+            <DialogClose render={<Button variant="outline" size="sm" />}>
+              <T context="verb">Cancel</T>
+            </DialogClose>
             <Button
               size="sm"
               variant="destructive"
               disabled={snapshot === null}
               onClick={() => void remove()}
             >
-              Remove
+              <T context="verb">Remove</T>
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -330,6 +367,7 @@ function InviteDialog(props: {
   const [role, setRole] = useState<MemberRole>("member");
   const [saving, setSaving] = useState(false);
   const [invited, setInvited] = useState<Member | null>(null);
+  const gt = useGT();
 
   if (invited !== null) {
     return (
@@ -356,7 +394,7 @@ function InviteDialog(props: {
       });
       if (created._tag === "Failure") {
         setSaving(false);
-        errorToast("Could not add the people list", brainFailure(created.cause).message);
+        errorToast(m(msg("Could not add the people list")), brainFailure(created.cause).message);
         return;
       }
     }
@@ -371,7 +409,7 @@ function InviteDialog(props: {
     });
     setSaving(false);
     if (saved._tag === "Failure") {
-      errorToast("Could not add teammate", brainFailure(saved.cause).message);
+      errorToast(m(msg("Could not add teammate")), brainFailure(saved.cause).message);
       return;
     }
     setInvited(memberFromRecord(saved.value));
@@ -386,15 +424,19 @@ function InviteDialog(props: {
     >
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Invite a teammate</DialogTitle>
+          <DialogTitle>
+            <T>Invite a teammate</T>
+          </DialogTitle>
           <DialogDescription>
-            They join this company and work on this machine as themselves.
+            <T>They join this company and work on this machine as themselves.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="invite-name">Name</Label>
+              <Label htmlFor="invite-name">
+                <T>Name</T>
+              </Label>
               <Input
                 id="invite-name"
                 autoFocus
@@ -403,7 +445,9 @@ function InviteDialog(props: {
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="invite-email">Email</Label>
+              <Label htmlFor="invite-email">
+                <T>Email</T>
+              </Label>
               <Input
                 id="invite-email"
                 type="email"
@@ -412,9 +456,11 @@ function InviteDialog(props: {
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>Role</Label>
+              <Label>
+                <T context="role">Role</T>
+              </Label>
               <ToggleGroup
-                aria-label="Role"
+                aria-label={gt({ context: "role" })`Role`}
                 className="w-full *:flex-1"
                 value={[role]}
                 onValueChange={(next) => {
@@ -422,21 +468,29 @@ function InviteDialog(props: {
                   if (value === "admin" || value === "member") setRole(value);
                 }}
               >
-                <Toggle value="member">Member</Toggle>
-                <Toggle value="admin">Admin</Toggle>
+                <Toggle value="member">
+                  <T context="role">Member</T>
+                </Toggle>
+                <Toggle value="admin">
+                  <T context="role">Admin</T>
+                </Toggle>
               </ToggleGroup>
               <p className="text-xs text-muted-foreground">
-                {role === "admin"
-                  ? "Admins can invite people and change anyone's threads."
-                  : "Members can see everyone's work and change the threads they start."}
+                {role === "admin" ? (
+                  <T>Admins can invite people and change anyone's threads.</T>
+                ) : (
+                  <T>Members can see everyone's work and change the threads they start.</T>
+                )}
               </p>
             </div>
           </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" size="sm" />}>Cancel</DialogClose>
+          <DialogClose render={<Button variant="outline" size="sm" />}>
+            <T context="verb">Cancel</T>
+          </DialogClose>
           <Button size="sm" disabled={name.trim() === "" || saving} onClick={() => void submit()}>
-            Create invite link
+            <T>Create invite link</T>
           </Button>
         </DialogFooter>
       </DialogPopup>
@@ -455,6 +509,7 @@ export function InviteLinkDialog(props: {
     null,
   );
   const { copyToClipboard, isCopied } = useCopyToClipboard();
+  const gt = useGT();
 
   const mint = async () => {
     const minted = await invite({
@@ -481,16 +536,25 @@ export function InviteLinkDialog(props: {
     >
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Invite link for {props.member.name}</DialogTitle>
+          <DialogTitle>
+            <T>
+              Invite link for <Var>{props.member.name}</Var>
+            </T>
+          </DialogTitle>
           <DialogDescription>
-            Send this to {props.member.name}. It works once, and their browser needs to reach this
-            machine, for example over Tailscale.
+            <T>
+              Send this to <Var>{props.member.name}</Var>.
+            </T>{" "}
+            <T>
+              It works once, and their browser needs to reach this machine, for example over
+              Tailscale.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {link === null ? (
             <Button size="sm" className="self-start" onClick={() => void mint()}>
-              Create link
+              <T>Create link</T>
             </Button>
           ) : "error" in link ? (
             <p role="alert" className="text-sm text-destructive">
@@ -498,11 +562,11 @@ export function InviteLinkDialog(props: {
             </p>
           ) : (
             <div className="flex items-center gap-2">
-              <Input readOnly value={link.url} aria-label="Invite link" className="min-w-0" />
+              <Input readOnly value={link.url} aria-label={gt`Invite link`} className="min-w-0" />
               <Button
                 size="icon-sm"
                 variant="outline"
-                aria-label="Copy invite link"
+                aria-label={gt`Copy invite link`}
                 onClick={() => copyToClipboard(link.url)}
               >
                 {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
@@ -511,7 +575,9 @@ export function InviteLinkDialog(props: {
           )}
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" size="sm" />}>Done</DialogClose>
+          <DialogClose render={<Button variant="outline" size="sm" />}>
+            <T>Done</T>
+          </DialogClose>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

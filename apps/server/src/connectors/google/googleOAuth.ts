@@ -1,5 +1,5 @@
 // Plain promises over fetch, called through the promise-based ConnectorClient like the MCP SDK.
-// @effect-diagnostics globalFetch:off globalDate:off
+// @effect-diagnostics globalFetch:off globalDate:off extendsNativeError:off
 // T4's Google app is a web client whose secret lives only on the hosted site. Google redirects
 // there; the site hands the code back to the T4 server that started the sign-in, and the server
 // trades it for tokens through the site's token endpoint with its PKCE verifier.

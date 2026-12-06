@@ -12,8 +12,11 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import * as Result from "effect/Result";
+import { msg, T, useGT, Var } from "gt-react";
 import { EllipsisIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
+
+import { m } from "~/i18n/messages";
 
 import { authEnvironment } from "~/state/auth";
 import { companyBrainEnvironment } from "~/state/companyBrain";
@@ -43,12 +46,6 @@ import {
 import { type Member, memberFromRecord, MEMBERS_COLLECTION } from "./companyPeople.logic";
 import { InviteLinkDialog } from "./CompanyPeopleSection";
 import { useCompanyMachines, useCompanyRecords } from "./useCompanyRecords";
-
-const ACCESS_LABELS = {
-  online: "online",
-  "signed-in": "signed in",
-  invited: "invite not used yet",
-} as const;
 
 const errorToast = (title: string, description: string) =>
   toastManager.add(stackedThreadToast({ type: "error", title, description }));
@@ -106,7 +103,7 @@ export function CompanyMachinesSection(props: {
         },
       });
       if (created._tag === "Failure") {
-        errorToast("Could not add the machine list", brainFailure(created.cause).message);
+        errorToast(m(msg("Could not add the machine list")), brainFailure(created.cause).message);
         return;
       }
     }
@@ -120,7 +117,7 @@ export function CompanyMachinesSection(props: {
       },
     });
     if (saved._tag === "Failure") {
-      errorToast("Could not add machine", brainFailure(saved.cause).message);
+      errorToast(m(msg("Could not add machine")), brainFailure(saved.cause).message);
     }
   };
 
@@ -135,7 +132,7 @@ export function CompanyMachinesSection(props: {
       },
     });
     if (deleted._tag === "Failure") {
-      errorToast("Could not remove machine", brainFailure(deleted.cause).message);
+      errorToast(m(msg("Could not remove machine")), brainFailure(deleted.cause).message);
     }
   };
 
@@ -143,18 +140,18 @@ export function CompanyMachinesSection(props: {
     <section aria-labelledby="company-hub-machines" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="company-hub-machines" className="text-sm font-medium text-muted-foreground">
-          Machines
+          <T>Machines</T>
         </h2>
         {canWrite ? (
           <Menu>
             <MenuTrigger render={<Button size="xs" variant="ghost" className="ml-auto" />}>
               <PlusIcon aria-hidden />
-              {myMemberId === null ? "Add machine" : "Add my computer"}
+              {myMemberId === null ? <T>Add machine</T> : <T>Add my computer</T>}
             </MenuTrigger>
             <MenuPopup align="end">
               {candidates.length === 0 ? (
                 <MenuItem disabled>
-                  Connect another T4 machine in Settings → Environments first
+                  <T>Connect another T4 machine in Settings → Environments first</T>
                 </MenuItem>
               ) : (
                 candidates.map((environment) => (
@@ -200,30 +197,29 @@ function MachineCard(props: {
       : (props.members.find((member) => member.recordId === props.machine.ownerMemberId)?.name ??
         null);
   const canManage = useEnvironmentScope(props.machine.environmentId, AuthAccessWriteScope);
+  const gt = useGT();
+  const ownerComputer = ownerName === null ? null : gt`${{ name: ownerName }}'s computer`;
   return (
     <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border/70 bg-background/70 px-3 py-2.5">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{props.machine.name}</span>
         <span className="shrink-0 text-xs text-muted-foreground">
           {props.machine.recordId === null
-            ? "Company machine"
-            : [
-                ownerName === null ? null : `${ownerName}'s computer`,
-                connected ? "Connected" : "Not connected here",
-              ]
-                .filter(Boolean)
+            ? gt`Company machine`
+            : [ownerComputer, connected ? gt`Connected` : gt`Not connected here`]
+                .filter((part) => part !== null)
                 .join(" · ")}
         </span>
         {props.onRemove ? (
           <Menu>
             <MenuTrigger
-              render={<Button size="icon-xs" variant="ghost" aria-label="Machine actions" />}
+              render={<Button size="icon-xs" variant="ghost" aria-label={gt`Machine actions`} />}
             >
               <EllipsisIcon aria-hidden />
             </MenuTrigger>
             <MenuPopup align="end">
               <MenuItem variant="destructive" onClick={props.onRemove}>
-                Remove from company
+                <T>Remove from company</T>
               </MenuItem>
             </MenuPopup>
           </Menu>
@@ -233,9 +229,11 @@ function MachineCard(props: {
         <MachineAccess environmentId={props.machine.environmentId} members={props.members} />
       ) : (
         <span className="text-xs text-muted-foreground">
-          {connected
-            ? "Only an admin of this machine can see and change who uses it."
-            : "Connect to it to see and change who uses it."}
+          {connected ? (
+            <T>Only an admin of this machine can see and change who uses it.</T>
+          ) : (
+            <T>Connect to it to see and change who uses it.</T>
+          )}
         </span>
       )}
       {props.machine.recordId !== null ? (
@@ -257,6 +255,7 @@ function MachineAccess(props: {
   const snapshot = event?.type === "snapshot" ? event.payload : null;
   const revoke = useAtomCommand(companyMembers.revoke, { label: "remove machine access" });
   const [inviting, setInviting] = useState<Member | null>(null);
+  const gt = useGT();
   if (snapshot === null) return null;
 
   const holders = machineMemberAccess(snapshot);
@@ -278,8 +277,8 @@ function MachineAccess(props: {
     if (revoked._tag === "Failure") {
       const error = squashAtomCommandFailure(revoked);
       errorToast(
-        "Could not remove access",
-        error instanceof Error ? error.message : "Could not reach this machine.",
+        m(msg("Could not remove access")),
+        error instanceof Error ? error.message : m(msg("Could not reach this machine.")),
       );
     }
   };
@@ -287,31 +286,36 @@ function MachineAccess(props: {
   return (
     <>
       <span className="text-xs text-muted-foreground">
-        {withAccess.length === 0
-          ? "No teammates use it yet."
-          : withAccess
-              .map((member) => {
-                const status = holders.get(member.recordId);
-                return status === undefined
-                  ? member.name
-                  : `${member.name} (${ACCESS_LABELS[status]})`;
-              })
-              .join(", ")}
+        {withAccess.length === 0 ? (
+          <T>No teammates use it yet.</T>
+        ) : (
+          withAccess
+            .map((member) => {
+              const status = holders.get(member.recordId);
+              if (status === "online") return gt`${{ name: member.name }} (online)`;
+              if (status === "signed-in") return gt`${{ name: member.name }} (signed in)`;
+              if (status === "invited") return gt`${{ name: member.name }} (invite not used yet)`;
+              return member.name;
+            })
+            .join(", ")
+        )}
       </span>
       {former.length > 0 ? (
         <span className="text-xs text-destructive">
-          Former teammates still have access: {former.join(", ")}
+          <T>
+            Former teammates still have access: <Var>{former.join(", ")}</Var>
+          </T>
         </span>
       ) : null}
       {props.members.length > 0 || former.length > 0 ? (
         <Menu>
           <MenuTrigger render={<Button size="xs" variant="outline" className="mt-1 self-start" />}>
-            Manage access
+            <T>Manage access</T>
           </MenuTrigger>
           <MenuPopup align="start">
             {without.map((member) => (
               <MenuItem key={member.recordId} onClick={() => setInviting(member)}>
-                Give {member.name} access
+                {gt`Give ${{ name: member.name }} access`}
               </MenuItem>
             ))}
             {without.length > 0 && withAccess.length > 0 ? <MenuSeparator /> : null}
@@ -321,7 +325,7 @@ function MachineAccess(props: {
                 variant="destructive"
                 onClick={() => void removeAccess(member.recordId)}
               >
-                Take away {member.name}'s access
+                {gt`Take away ${{ name: member.name }}'s access`}
               </MenuItem>
             ))}
             {former.map((memberId) => (
@@ -330,7 +334,7 @@ function MachineAccess(props: {
                 variant="destructive"
                 onClick={() => void removeAccess(memberId)}
               >
-                Take away {memberId}'s access
+                {gt`Take away ${{ name: memberId }}'s access`}
               </MenuItem>
             ))}
           </MenuPopup>
@@ -372,14 +376,17 @@ function AgentLink(props: {
   if (!offered) {
     return (
       <span className="text-xs text-muted-foreground">
-        To let agents see its work, turn on Linked environments in Settings → Labs on both machines.
+        <T>
+          To let agents see its work, turn on Linked environments in Settings → Labs on both
+          machines.
+        </T>
       </span>
     );
   }
   if (linked) {
     return (
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        Agents on the company machine can see its work.
+        <T>Agents on the company machine can see its work.</T>
         {canLink ? (
           <Button
             size="xs"
@@ -393,11 +400,14 @@ function AgentLink(props: {
               });
               setBusy(false);
               if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                errorToast("Could not stop sharing", String(squashAtomCommandFailure(result)));
+                errorToast(
+                  m(msg("Could not stop sharing")),
+                  String(squashAtomCommandFailure(result)),
+                );
               }
             }}
           >
-            Stop
+            <T context="verb">Stop</T>
           </Button>
         ) : null}
       </span>
@@ -407,7 +417,7 @@ function AgentLink(props: {
   if (!canLink || !mayMint || url === undefined) {
     return (
       <span className="text-xs text-muted-foreground">
-        Agents can't see its work yet. An admin of both machines can let them.
+        <T>Agents can't see its work yet.</T> <T>An admin of both machines can let them.</T>
       </span>
     );
   }
@@ -435,13 +445,19 @@ function AgentLink(props: {
           : null;
         setBusy(false);
         if (result === null) {
-          errorToast("Could not let agents see it", "Could not get a pairing code from there.");
+          errorToast(
+            m(msg("Could not let agents see it")),
+            m(msg("Could not get a pairing code from there.")),
+          );
         } else if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-          errorToast("Could not let agents see it", String(squashAtomCommandFailure(result)));
+          errorToast(
+            m(msg("Could not let agents see it")),
+            String(squashAtomCommandFailure(result)),
+          );
         }
       }}
     >
-      Let agents see its work
+      <T>Let agents see its work</T>
     </Button>
   );
 }

@@ -14,15 +14,18 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import { msg, part, plural } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 export const COMPANY_CHANNELS_DOCS_URL =
   "https://github.com/19wburnett/t4/blob/main/docs/user/company-channels.md";
 
 export const CHANNEL_NAMES: Record<CompanyChannelKind, string> = {
-  email: "Email",
-  x: "X",
-  linkedin: "LinkedIn",
-  threads: "Threads",
+  email: msg("Email"),
+  x: msg("X"),
+  linkedin: msg("LinkedIn"),
+  threads: msg("Threads"),
 };
 
 /** Mirrors the server's send check: code points of the trimmed body. */
@@ -44,23 +47,28 @@ export type HealthTone = "error" | "warning";
 
 export function describeHealth(
   health: CompanyChannelHealth,
+  resolve: MessageResolver = m,
 ): { readonly tone: HealthTone; readonly text: string; readonly reconnect: boolean } | null {
   switch (health._tag) {
     case "ok":
       return null;
     case "error":
       return { tone: "error", text: health.message, reconnect: true };
-    case "expiring":
+    case "expiring": {
+      const count = health.expiresInDays;
       return {
         tone: "warning",
         text:
-          health.expiresInDays <= 0
-            ? "Expires today"
-            : `Expires in ${health.expiresInDays} ${health.expiresInDays === 1 ? "day" : "days"}`,
+          count <= 0
+            ? resolve(msg("Expires today"))
+            : resolve(
+                msg`Expires in ${plural({ count }, { one: part`${{ count }} day`, other: part`${{ count }} days` })}`,
+              ),
         reconnect: false,
       };
+    }
     case "expired":
-      return { tone: "error", text: "Expired, reconnect", reconnect: true };
+      return { tone: "error", text: resolve(msg("Expired, reconnect")), reconnect: true };
   }
 }
 
@@ -143,14 +151,14 @@ export const ACCOUNT_PROVIDERS: ReadonlyArray<{
   readonly label: string;
   readonly kind: CompanyChannelKind;
 }> = [
-  { id: "gmail", label: "Gmail / Google Workspace", kind: "email" },
-  { id: "microsoft", label: "Outlook / Microsoft 365", kind: "email" },
-  { id: "icloud", label: "iCloud", kind: "email" },
-  { id: "fastmail", label: "Fastmail", kind: "email" },
-  { id: "imap", label: "Other IMAP", kind: "email" },
-  { id: "x", label: "X", kind: "x" },
-  { id: "linkedin", label: "LinkedIn", kind: "linkedin" },
-  { id: "threads", label: "Threads", kind: "threads" },
+  { id: "gmail", label: msg("Gmail / Google Workspace"), kind: "email" },
+  { id: "microsoft", label: msg("Outlook / Microsoft 365"), kind: "email" },
+  { id: "icloud", label: msg("iCloud"), kind: "email" },
+  { id: "fastmail", label: msg("Fastmail"), kind: "email" },
+  { id: "imap", label: msg("Other IMAP"), kind: "email" },
+  { id: "x", label: msg("X"), kind: "x" },
+  { id: "linkedin", label: msg("LinkedIn"), kind: "linkedin" },
+  { id: "threads", label: msg("Threads"), kind: "threads" },
 ];
 
 export interface MailServerForm {
@@ -289,10 +297,10 @@ export function buildAccountCredentials(
     case "microsoft":
       return done({ _tag: "microsoft" });
     case "x":
-      need(form.consumerKey, "API key");
-      need(form.consumerSecret, "API key secret");
-      need(form.accessToken, "access token");
-      need(form.accessTokenSecret, "access token secret");
+      need(form.consumerKey, msg("API key"));
+      need(form.consumerSecret, msg("API key secret"));
+      need(form.accessToken, msg("access token"));
+      need(form.accessTokenSecret, msg("access token secret"));
       return done({
         _tag: "x",
         ...optionalSecrets({
@@ -304,7 +312,7 @@ export function buildAccountCredentials(
       });
     case "linkedin":
     case "threads":
-      need(form.accessToken, "access token");
+      need(form.accessToken, msg("access token"));
       return done({
         _tag: form.provider,
         ...optionalSecrets({ accessToken: form.accessToken }),
@@ -312,14 +320,14 @@ export function buildAccountCredentials(
       });
     default: {
       const address = form.address.trim();
-      if (address.length === 0) missing.push("email address");
-      need(form.password, "app password");
+      if (address.length === 0) missing.push(msg("email address"));
+      need(form.password, msg("app password"));
       const username = form.username.trim();
       const custom = form.provider === "imap";
       const imap = custom ? parseServer(form.imap) : null;
       const smtp = custom ? parseServer(form.smtp) : null;
-      if (custom && imap === null) missing.push("IMAP server and port");
-      if (custom && smtp === null) missing.push("SMTP server and port");
+      if (custom && imap === null) missing.push(msg("IMAP server and port"));
+      if (custom && smtp === null) missing.push(msg("SMTP server and port"));
       return done({
         _tag: "imap",
         preset: custom ? "custom" : (form.provider as Exclude<CompanyEmailPreset, "custom">),

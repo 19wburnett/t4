@@ -10,7 +10,7 @@ import {
 import { AGENT_BRIDGE_DRIVER_KIND } from "@t3tools/provider-agent-bridge/server";
 import * as AgentBridgeHub from "@t3tools/provider-agent-bridge/server/AgentBridgeHub";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -151,7 +151,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const workspaceFiles = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
-  const randomUUID = (yield* Crypto.Crypto).randomUUIDv4().pipe(Effect.orDie);
+  const randomUUID = (yield* SecureRandom.SecureRandom).uuidV4();
 
   const resolveAgent = Effect.fn("AgentBridgeService.resolveAgent")(function* (agent: string) {
     const bridges = (yield* registry.listInstances).filter(

@@ -9,8 +9,8 @@ import {
   type AuthSessionId,
   companyMemberSubject,
 } from "@t3tools/contracts";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
 import type { Atom } from "effect/reactivity";
@@ -26,16 +26,21 @@ import { createEnvironmentCommand } from "./runtime.ts";
 
 const REQUEST_TIMEOUT_MS = 8_000;
 
-export class CompanyMemberAccessError extends Data.TaggedError("CompanyMemberAccessError")<{
-  readonly reason: "not_allowed" | "unavailable";
-  readonly cause: unknown;
-}> {
+export class CompanyMemberAccessError extends Schema.TaggedError<CompanyMemberAccessError>()(
+  "CompanyMemberAccessError",
+  {
+    reason: Schema.Literals(["not_allowed", "unavailable"]),
+    cause: Schema.Unknown,
+  },
+) {
   override get message(): string {
     return this.reason === "not_allowed"
       ? "Only an admin of this machine can invite or remove teammates."
       : "Could not reach this machine. Check that it is online and try again.";
   }
 }
+
+export const isCompanyMemberAccessError = Schema.is(CompanyMemberAccessError);
 
 export interface CompanyMemberInvite {
   readonly credential: string;

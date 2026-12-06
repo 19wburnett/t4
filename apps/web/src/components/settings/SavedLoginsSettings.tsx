@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
+import { browserImportFailureMessage } from "@t3tools/client-runtime/contract-labels";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  BROWSER_IMPORT_FAILURE_COPY,
   type BrowserCredential,
   type BrowserCredentialImportEntry,
   type BrowserCredentialImportResult,
@@ -14,11 +14,13 @@ import {
   type BrowserImportSourceProfile,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { msg, part, plural, T, useGT, Var } from "gt-react";
 import { Trash2Icon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { previewBridge } from "~/components/preview/previewBridge";
 import { isElectron } from "~/env";
+import { m } from "~/i18n/messages";
 import { browserCredentialEnvironment } from "~/state/browserCredentials";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -52,7 +54,7 @@ import {
 } from "./savedLogins.logic";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 const FILTER_THRESHOLD = 8;
 const MAX_RENDERED_LOGINS = 200;
@@ -65,9 +67,30 @@ function failureNotice(result: AtomCommandResult<unknown, unknown>): Notice {
   return { tone: "error", text: formatEnvironmentQueryError(result.cause) };
 }
 
-function countNotice(verb: string, result: BrowserCredentialImportResult): Notice {
-  const logins = `${result.imported.toLocaleString()} ${result.imported === 1 ? "login" : "logins"}`;
-  return { tone: "info", text: `${verb} ${logins} (${result.skipped.toLocaleString()} skipped)` };
+function countNotice(action: "imported" | "synced", result: BrowserCredentialImportResult): Notice {
+  const count = result.imported;
+  const skipped = result.skipped;
+  const text =
+    action === "imported"
+      ? m(
+          msg`${plural(
+            { count },
+            {
+              one: part`Imported ${{ count }} login`,
+              other: part`Imported ${{ count }} logins`,
+            },
+          )} (${{ skipped }} skipped)`,
+        )
+      : m(
+          msg`${plural(
+            { count },
+            {
+              one: part`Synced ${{ count }} login`,
+              other: part`Synced ${{ count }} logins`,
+            },
+          )} (${{ skipped }} skipped)`,
+        );
+  return { tone: "info", text };
 }
 
 function noticeText(notice: Notice) {
@@ -83,6 +106,8 @@ function noticeText(notice: Notice) {
 }
 
 export function SavedLoginsSettings() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const { environment } = useSettingsScope();
   const search = searchableSetting("browser-saved-logins");
   return (
@@ -90,7 +115,7 @@ export function SavedLoginsSettings() {
       {environment === null ? (
         <SettingsRow
           {...search}
-          description="Connect to an environment to manage its saved logins."
+          description={gt`Connect to an environment to manage its saved logins.`}
         />
       ) : (
         <SavedLoginsControls
@@ -137,6 +162,8 @@ function LoginsRow({
   readonly credentials: ReadonlyArray<BrowserCredential> | null;
   readonly error: string | null;
 }) {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
   const canImport = useAtomValue(browserCredentialEnvironment.import.permissionAtom(environmentId));
   const canRemove = useAtomValue(browserCredentialEnvironment.remove.permissionAtom(environmentId));
   const runImport = useAtomCommand(browserCredentialEnvironment.import, { reportFailure: false });
@@ -156,7 +183,10 @@ function LoginsRow({
     const entries = await bridge
       .readBrowserPasswords({ sourceId: source.id, sourceProfileDirectory: profile.directory })
       .catch((cause: unknown) => {
-        setNotice({ tone: "error", text: BROWSER_IMPORT_FAILURE_COPY[importFailureReason(cause)] });
+        setNotice({
+          tone: "error",
+          text: browserImportFailureMessage(importFailureReason(cause), m),
+        });
         return null;
       });
     if (entries === null) {
@@ -171,7 +201,10 @@ function LoginsRow({
     if (busy) return;
     setNotice(null);
     if (file.size > MAX_CSV_BYTES) {
-      setNotice({ tone: "error", text: "That file is too large to be a password export." });
+      setNotice({
+        tone: "error",
+        text: m(msg("That file is too large to be a password export.")),
+      });
       return;
     }
     setPending("import");
@@ -182,8 +215,12 @@ function LoginsRow({
         tone: "error",
         text:
           entries === null
-            ? "That file has no url and password columns. Export passwords as CSV from your browser or password manager."
-            : "No logins with a site and password were found in that file.",
+            ? m(
+                msg(
+                  "That file has no url and password columns. Export passwords as CSV from your browser or password manager.",
+                ),
+              )
+            : m(msg("No logins with a site and password were found in that file.")),
       });
       return;
     }
@@ -201,7 +238,7 @@ function LoginsRow({
     });
     setPending(null);
     setNotice(
-      result._tag === "Success" ? countNotice("Imported", result.value) : failureNotice(result),
+      result._tag === "Success" ? countNotice("imported", result.value) : failureNotice(result),
     );
   };
 
@@ -220,15 +257,15 @@ function LoginsRow({
   return (
     <SettingsRow
       {...searchableSetting("browser-saved-logins")}
-      title="Logins"
-      description="Agents can fill these logins on the matching site without seeing the password."
+      title={gt({ context: "noun" })`Logins`}
+      description={gt`Agents can fill these logins on the matching site without seeing the password.`}
       status={
         error !== null
           ? noticeText({ tone: "error", text: error })
           : notice !== null
             ? noticeText(notice)
             : isElectron && canImport && !importOffered
-              ? "Select this machine's environment to import logins from a browser."
+              ? gt`Select this machine's environment to import logins from a browser.`
               : null
       }
       control={
@@ -255,7 +292,7 @@ function LoginsRow({
                   disabled={busy}
                   onClick={() => csvInput.current?.click()}
                 >
-                  Import CSV
+                  <T>Import CSV</T>
                 </Button>
               </>
             ) : null}
@@ -273,7 +310,7 @@ function LoginsRow({
                 disabled={busy}
                 onClick={() => setConfirmRemoveAll(true)}
               >
-                Remove all
+                <T>Remove all</T>
               </Button>
             ) : null}
           </>
@@ -285,8 +322,8 @@ function LoginsRow({
           <Input
             type="search"
             size="sm"
-            placeholder="Filter by site, username, or source"
-            aria-label="Filter saved logins"
+            placeholder={gt`Filter by site, username, or source`}
+            aria-label={gt`Filter saved logins`}
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
           />
@@ -294,13 +331,19 @@ function LoginsRow({
         {credentials === null ? (
           error === null ? (
             <p role="status" className="text-xs text-muted-foreground">
-              Loading saved logins…
+              <T>Loading saved logins…</T>
             </p>
           ) : null
         ) : credentials.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No saved logins yet.</p>
+          <p className="text-xs text-muted-foreground">
+            <T>No saved logins yet.</T>
+          </p>
         ) : filtered.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No logins match “{filter.trim()}”.</p>
+          <p className="text-xs text-muted-foreground">
+            <T>
+              No logins match “<Var>{filter.trim()}</Var>”.
+            </T>
+          </p>
         ) : (
           <div className="max-h-96 overflow-y-auto rounded-lg border border-border/60">
             {visible.map((credential, index) => {
@@ -317,7 +360,9 @@ function LoginsRow({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-foreground">{host}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {credential.username || "No username"} · {credential.sourceName}
+                      {credential.username || <T>No username</T>}
+                      {" · "}
+                      {credential.sourceName}
                     </p>
                   </div>
                   {canRemove ? (
@@ -325,7 +370,11 @@ function LoginsRow({
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={busy}
-                      aria-label={`Remove ${credential.username || "login"} for ${host}`}
+                      aria-label={
+                        credential.username
+                          ? gt`Remove ${{ username: credential.username }} for ${{ host }}`
+                          : gt`Remove login for ${{ host }}`
+                      }
                       onClick={() => void remove([credential.id])}
                     >
                       <Trash2Icon />
@@ -338,8 +387,11 @@ function LoginsRow({
         )}
         {filtered.length > visible.length ? (
           <p className="text-xs text-muted-foreground">
-            Showing {visible.length.toLocaleString()} of {filtered.length.toLocaleString()}. Filter
-            to find others.
+            <T>
+              Showing <Var>{visible.length.toLocaleString()}</Var> of{" "}
+              <Var>{filtered.length.toLocaleString()}</Var>.
+            </T>{" "}
+            <T>Filter to find others.</T>
           </p>
         ) : null}
       </div>
@@ -351,15 +403,20 @@ function LoginsRow({
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove all saved logins?</AlertDialogTitle>
+            <AlertDialogTitle>
+              <T>Remove all saved logins?</T>
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Agents can no longer fill them. Imported passwords are deleted from this environment;
-              items in 1Password and Bitwarden stay in their vaults and can be synced again.
+              <T>Agents can no longer fill them.</T>{" "}
+              <T>
+                Imported passwords are deleted from this environment; items in 1Password and
+                Bitwarden stay in their vaults and can be synced again.
+              </T>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose disabled={busy} render={<Button variant="outline" disabled={busy} />}>
-              Cancel
+              <T context="verb">Cancel</T>
             </AlertDialogClose>
             <Button
               variant="destructive"
@@ -368,7 +425,7 @@ function LoginsRow({
                 if (credentials !== null) void remove(credentials.map((entry) => entry.id));
               }}
             >
-              {pending === "remove" ? "Removing…" : "Remove all"}
+              {pending === "remove" ? <T>Removing…</T> : <T>Remove all</T>}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -402,13 +459,17 @@ function BrowserPasswordImportMenu({
   return (
     <Menu onOpenChange={(open) => open && loadSources()}>
       <MenuTrigger render={<Button size="sm" variant="outline" disabled={disabled} />}>
-        {importing ? "Importing…" : "Import from browser"}
+        {importing ? <T>Importing…</T> : <T>Import from browser</T>}
       </MenuTrigger>
       <MenuPopup align="end">
         {sources === null ? (
-          <MenuItem disabled>Looking for browsers…</MenuItem>
+          <MenuItem disabled>
+            <T>Looking for browsers…</T>
+          </MenuItem>
         ) : importable.length === 0 ? (
-          <MenuItem disabled>No supported browsers found</MenuItem>
+          <MenuItem disabled>
+            <T>No supported browsers found</T>
+          </MenuItem>
         ) : (
           importable.map((source, index) => (
             <MenuGroup key={source.id}>
@@ -434,6 +495,7 @@ function OnePasswordRow({
   readonly environmentId: EnvironmentId;
   readonly status: BrowserCredentialManagerStatus | null;
 }) {
+  const gt = useGT();
   const canSync = useAtomValue(browserCredentialEnvironment.sync.permissionAtom(environmentId));
   const runSync = useAtomCommand(browserCredentialEnvironment.sync, { reportFailure: false });
   const [busy, setBusy] = useState(false);
@@ -445,7 +507,7 @@ function OnePasswordRow({
     const result = await runSync({ environmentId, input: { manager: "one_password" } });
     setBusy(false);
     setNotice(
-      result._tag === "Success" ? countNotice("Synced", result.value) : failureNotice(result),
+      result._tag === "Success" ? countNotice("synced", result.value) : failureNotice(result),
     );
   };
 
@@ -453,13 +515,13 @@ function OnePasswordRow({
     <SettingsRow
       title="1Password"
       description={
-        status === null ? "Checking…" : passwordManagerStatusCopy("one_password", status)
+        status === null ? gt`Checking…` : passwordManagerStatusCopy("one_password", status)
       }
       status={noticeText(notice)}
       control={
         status === "ready" && canSync ? (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void sync()}>
-            {busy ? "Syncing…" : "Sync from 1Password"}
+            {busy ? <T>Syncing…</T> : <T>Sync from 1Password</T>}
           </Button>
         ) : null
       }
@@ -474,6 +536,7 @@ function BitwardenRow({
   readonly environmentId: EnvironmentId;
   readonly status: BrowserCredentialManagerStatus | null;
 }) {
+  const gt = useGT();
   const canUnlock = useAtomValue(
     browserCredentialEnvironment.unlockBitwarden.permissionAtom(environmentId),
   );
@@ -517,14 +580,14 @@ function BitwardenRow({
     const result = await runSync({ environmentId, input: { manager: "bitwarden" } });
     setPending(null);
     setNotice(
-      result._tag === "Success" ? countNotice("Synced", result.value) : failureNotice(result),
+      result._tag === "Success" ? countNotice("synced", result.value) : failureNotice(result),
     );
   };
 
   return (
     <SettingsRow
-      title="Bitwarden"
-      description={status === null ? "Checking…" : passwordManagerStatusCopy("bitwarden", status)}
+      title={gt`Bitwarden`}
+      description={status === null ? gt`Checking…` : passwordManagerStatusCopy("bitwarden", status)}
       status={noticeText(notice)}
       control={
         status === "locked" && canUnlock ? (
@@ -540,15 +603,15 @@ function BitwardenRow({
                 type="password"
                 size="sm"
                 autoComplete="off"
-                placeholder="Master password"
-                aria-label="Bitwarden master password"
+                placeholder={gt`Master password`}
+                aria-label={gt`Bitwarden master password`}
                 disabled={pending !== null}
                 value={masterPassword}
                 onChange={(event) => setMasterPassword(event.target.value)}
               />
             </div>
             <Button type="submit" size="sm" disabled={pending !== null || masterPassword === ""}>
-              {pending === "unlock" ? "Unlocking…" : "Unlock"}
+              {pending === "unlock" ? <T>Unlocking…</T> : <T context="verb">Unlock</T>}
             </Button>
           </form>
         ) : status === "ready" && (canSync || canLock) ? (
@@ -560,7 +623,7 @@ function BitwardenRow({
                 disabled={pending !== null}
                 onClick={() => void sync()}
               >
-                {pending === "sync" ? "Syncing…" : "Sync from Bitwarden"}
+                {pending === "sync" ? <T>Syncing…</T> : <T>Sync from Bitwarden</T>}
               </Button>
             ) : null}
             {canLock ? (
@@ -570,7 +633,7 @@ function BitwardenRow({
                 disabled={pending !== null}
                 onClick={() => void lock()}
               >
-                {pending === "lock" ? "Locking…" : "Lock"}
+                {pending === "lock" ? <T>Locking…</T> : <T context="verb">Lock</T>}
               </Button>
             ) : null}
           </>

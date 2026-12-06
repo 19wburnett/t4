@@ -6,6 +6,7 @@ import { TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { BotIcon, PlusIcon } from "lucide-react";
+import { T, useGT, Var } from "gt-react";
 import { memo, useState } from "react";
 
 import { useQuietThreadShells } from "~/state/entities";
@@ -80,7 +81,7 @@ function SidebarBotList(props: { readonly project: CompanyProject }) {
   return (
     <SidebarGroup>
       <CollapsibleSectionHeader expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        Bots
+        <T context="noun, AI employees in the sidebar">Bots</T>
       </CollapsibleSectionHeader>
       {expanded ? (
         <SidebarMenu>
@@ -113,6 +114,8 @@ function BotRow(props: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly onNewThread: (employee: Employee) => void;
 }) {
+  const gt = useGT();
+  const newThreadLabel = gt`New thread with ${{ name: props.employee.name }}`;
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
   const routeTarget = resolveThreadRouteTarget(useParams({ strict: false }));
@@ -137,8 +140,8 @@ function BotRow(props: {
         </SidebarMenuButton>
         <SidebarMenuButton
           size="icon"
-          aria-label={`New thread with ${props.employee.name}`}
-          title={`New thread with ${props.employee.name}`}
+          aria-label={newThreadLabel}
+          title={newThreadLabel}
           onClick={() => props.onNewThread(props.employee)}
         >
           <PlusIcon />
@@ -153,7 +156,9 @@ function BotRow(props: {
                 render={<button type="button" />}
                 onClick={() => props.onNewThread(props.employee)}
               >
-                <span className="text-sidebar-muted-foreground">Start a thread</span>
+                <span className="text-sidebar-muted-foreground">
+                  <T>Start a thread</T>
+                </span>
               </SidebarMenuSubButton>
             </SidebarMenuSubItem>
           ) : (
@@ -186,7 +191,13 @@ function BotRow(props: {
                 onClick={() => setShowAll(!showAll)}
               >
                 <span className="text-sidebar-muted-foreground">
-                  {showAll ? "Show fewer" : `Show all ${threads.length}`}
+                  {showAll ? (
+                    <T context="verb, shows fewer threads">Show fewer</T>
+                  ) : (
+                    <T>
+                      Show all <Var>{threads.length}</Var>
+                    </T>
+                  )}
                 </span>
               </SidebarMenuSubButton>
             </SidebarMenuSubItem>

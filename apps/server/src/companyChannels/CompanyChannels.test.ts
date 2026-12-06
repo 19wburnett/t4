@@ -7,6 +7,7 @@ import {
   type OrchestrationProjectShell,
   ProjectId,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -114,6 +115,7 @@ const withChannels = <A, E>(
             ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-company-state-" }),
           ),
           Layer.provideMerge(NodeServices.layer),
+          Layer.provideMerge(SecureRandom.layerWebCrypto),
         ),
       ),
     );

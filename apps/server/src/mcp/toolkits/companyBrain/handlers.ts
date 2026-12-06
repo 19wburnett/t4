@@ -3,6 +3,8 @@ import {
   type CompanyBrainError,
   type CompanyBrainRecordSummary,
   EnvironmentId,
+  isDelegatedAppThread,
+  isListedThreadLineage,
   type OrchestrationV2ThreadShell,
   OrchestratorMcpFailure,
   type ProjectId,
@@ -154,16 +156,28 @@ const present = (row: ActivityRow, roster: Roster, starter: string | null) => ({
 
 const localRows = Effect.fn("mcp.teamActivity.localRows")(function* (here: EnvironmentId) {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
-  const threads = yield* threadManagement
-    .listProjectThreads({ includeSubagents: false })
+  const decode = yield* threadManagement
+    .readShellSnapshot({ location: "active" })
     .pipe(
       Effect.mapError(
         (error) =>
           new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
       ),
     );
-  return threads
-    .filter((thread) => thread.archivedAt === null && thread.deletedAt === null)
+  const snapshot = yield* decode.pipe(
+    Effect.mapError(
+      (error) =>
+        new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
+    ),
+  );
+  return snapshot.threads
+    .filter(
+      (thread) =>
+        thread.deletedAt === null &&
+        thread.lineage.sideChat !== true &&
+        isListedThreadLineage(thread.lineage) &&
+        !isDelegatedAppThread(thread),
+    )
     .map((thread) => rowOf(here, thread));
 });
 

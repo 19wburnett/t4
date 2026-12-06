@@ -1,9 +1,11 @@
 import { AuthFilesystemWriteScope } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import { msg, T, useGT, Var } from "gt-react";
 import { DownloadIcon } from "lucide-react";
 import { useId, useState } from "react";
 
+import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { companyChannelEnvironment } from "~/state/companyChannels";
@@ -18,7 +20,6 @@ import { channelFailure } from "./companyChannels.logic";
 import { CompanyChannelsSection } from "./CompanyChannelsSection";
 import {
   type BrainSource,
-  brainSourceLabel,
   buildBrainImportPrompt,
   COMPANY_BRAIN_TEMPLATES,
   COMPANY_DIR,
@@ -100,7 +101,7 @@ export function CompanyBrainSetup({ project }: { readonly project: CompanyProjec
       if (failure !== null) {
         toastManager.add({
           type: "error",
-          title: "Could not connect the repo",
+          title: m(msg("Could not connect the repo")),
           description: failure,
         });
       }
@@ -121,11 +122,14 @@ export function CompanyBrainSetup({ project }: { readonly project: CompanyProjec
       {brain.loading ? null : brain.contents === null ? (
         <div className="flex flex-wrap items-center gap-3">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-            Who you are, who you sell to, your voice, and your channels, in {COMPANY_DIR}/. Every
-            agent reads it before it starts work.
+            <T>
+              Who you are, who you sell to, your voice, and your channels, in{" "}
+              <Var>{COMPANY_DIR}</Var>/.
+            </T>{" "}
+            <T>Every agent reads it before it starts work.</T>
           </p>
           <Button size="sm" disabled={!canWriteFiles || busy} onClick={() => void createBrain()}>
-            Create company brain
+            <T>Create company brain</T>
           </Button>
         </div>
       ) : null}
@@ -140,10 +144,12 @@ function ImportBrainForm(props: {
   disabled: boolean;
   onImport: (source: BrainSource) => Promise<void>;
 }) {
+  const gt = useGT();
   const id = useId();
   const [value, setValue] = useState("");
   const source = parseBrainSource(value);
   const invalid = value.trim().length > 0 && source === null;
+  const hostname = source?.kind === "website" ? new URL(source.url).hostname : null;
 
   return (
     <form
@@ -154,14 +160,14 @@ function ImportBrainForm(props: {
       }}
     >
       <label htmlFor={id} className="text-sm font-medium">
-        Already have a company brain?
+        <T>Already have a company brain?</T>
       </label>
       <div className="flex gap-2">
         <Input
           id={id}
           className="min-w-0 flex-1"
           size="sm"
-          placeholder="acme.com, github.com/acme/brain, or a Supabase project URL"
+          placeholder={gt`acme.com, github.com/acme/brain, or a Supabase project URL`}
           value={value}
           onChange={(event) => setValue(event.target.value)}
           spellCheck={false}
@@ -170,17 +176,36 @@ function ImportBrainForm(props: {
         />
         <Button type="submit" size="sm" disabled={props.disabled || source === null}>
           <DownloadIcon aria-hidden />
-          Import
+          <T context="verb">Import</T>
         </Button>
       </div>
       <p className={cn("text-xs", invalid ? "text-destructive" : "text-muted-foreground")}>
-        {invalid
-          ? "Paste a website, a GitHub repo, or a Supabase project URL."
-          : source
-            ? source.kind === "github"
-              ? `T4 clones ${source.repository} as ${COMPANY_DIR}/ and keeps it in sync.`
-              : `Claude reads the ${brainSourceLabel(source)} and fills in ${COMPANY_DIR}/. You review the prompt before it starts.`
-            : `Claude reads it and fills in ${COMPANY_DIR}/ for every agent here.`}
+        {invalid ? (
+          <T>Paste a website, a GitHub repo, or a Supabase project URL.</T>
+        ) : source?.kind === "github" ? (
+          <T>
+            T4 clones <Var>{source.repository}</Var> as <Var>{COMPANY_DIR}</Var>/ and keeps it in
+            sync.
+          </T>
+        ) : source?.kind === "supabase" ? (
+          <>
+            <T>
+              Claude reads the Supabase project and fills in <Var>{COMPANY_DIR}</Var>/.
+            </T>{" "}
+            <T>You review the prompt before it starts.</T>
+          </>
+        ) : source?.kind === "website" ? (
+          <>
+            <T>
+              Claude reads the website <Var>{hostname}</Var> and fills in <Var>{COMPANY_DIR}</Var>/.
+            </T>{" "}
+            <T>You review the prompt before it starts.</T>
+          </>
+        ) : (
+          <T>
+            Claude reads it and fills in <Var>{COMPANY_DIR}</Var>/ for every agent here.
+          </T>
+        )}
       </p>
     </form>
   );

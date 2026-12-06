@@ -8,6 +8,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
+import { T, useMessages, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -64,6 +65,7 @@ export function CompanyHub({ group }: { group: SidebarProjectSnapshot }) {
   const hasCompanyBrain = brain.contents !== null;
 
   const canReadChannels = useEnvironmentScope(primary.environmentId, AuthFilesystemReadScope);
+  const messages = useMessages();
   const startWorkThread = useStartWorkThread();
   const startThread = (prompt: string, target: WorkTaskTarget) =>
     startWorkThread(primary, prompt, target);
@@ -72,7 +74,7 @@ export function CompanyHub({ group }: { group: SidebarProjectSnapshot }) {
     <>
       <section aria-labelledby="company-hub-start" className="flex flex-col gap-3">
         <h2 id="company-hub-start" className="text-sm font-medium text-muted-foreground">
-          Start work
+          <T>Start work</T>
         </h2>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {WORK_TASK_PRESETS.map((preset) => (
@@ -84,8 +86,8 @@ export function CompanyHub({ group }: { group: SidebarProjectSnapshot }) {
               }
               className="flex cursor-pointer flex-col items-start gap-1 rounded-lg border border-border/70 bg-background/70 px-3 py-2.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
-              <span className="text-sm font-medium">{preset.label}</span>
-              <span className="text-xs text-muted-foreground">{preset.description}</span>
+              <span className="text-sm font-medium">{messages(preset.label)}</span>
+              <span className="text-xs text-muted-foreground">{messages(preset.description)}</span>
             </button>
           ))}
         </div>
@@ -118,7 +120,7 @@ export function CompanyHub({ group }: { group: SidebarProjectSnapshot }) {
       <section aria-labelledby="company-hub-brain" className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
           <h2 id="company-hub-brain" className="text-sm font-medium text-muted-foreground">
-            Company brain
+            <T>Company brain</T>
           </h2>
           <span className="text-xs text-muted-foreground">{COMPANY_DIR}/</span>
         </div>
@@ -229,7 +231,7 @@ function AgentLanes({
     <section aria-labelledby="company-hub-agents" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="company-hub-agents" className="text-sm font-medium text-muted-foreground">
-          Agents
+          <T>Agents</T>
         </h2>
         <div className="ml-auto flex flex-wrap gap-1">
           {connectedBridgeAgents(providers ?? []).map((agent) => (
@@ -240,21 +242,25 @@ function AgentLanes({
               onClick={() => onNewBridgeThread(agent)}
             >
               <PlusIcon aria-hidden />
-              New {agent.displayName} thread
+              <T>
+                New <Var>{agent.displayName}</Var> thread
+              </T>
             </Button>
           ))}
         </div>
       </div>
       {bridgeReady ? null : (
         <p className="text-sm text-muted-foreground">
-          Connect Muse or Grok Bot in{" "}
-          <Link
-            to="/settings/providers"
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            Settings &gt; Providers
-          </Link>{" "}
-          to run outbound, email, social, and support work.
+          <T>
+            Connect Muse or Grok Bot in{" "}
+            <Link
+              to="/settings/providers"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Settings &gt; Providers
+            </Link>{" "}
+            to run outbound, email, social, and support work.
+          </T>
           {bridgeDocsUrl ? (
             <>
               {" "}
@@ -264,7 +270,7 @@ function AgentLanes({
                 rel="noreferrer"
                 className="underline underline-offset-2 hover:text-foreground"
               >
-                Setup guide
+                <T>Setup guide</T>
               </a>
             </>
           ) : null}
@@ -272,7 +278,7 @@ function AgentLanes({
       )}
       {lanes.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          No threads yet. Start work above, or start a thread from the sidebar.
+          <T>No threads yet.</T> <T>Start work above, or start a thread from the sidebar.</T>
         </p>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
@@ -296,7 +302,13 @@ function AgentLanes({
                   ) : null}
                   <span className="text-sm font-medium">{entry?.displayName ?? lane.key}</span>
                   <span className="text-xs text-muted-foreground">
-                    {lane.kind === "work" ? "Work" : "Code"} · {lane.threads.length}
+                    {lane.kind === "work" ? (
+                      <T context="agent lane">Work</T>
+                    ) : (
+                      <T context="agent lane">Code</T>
+                    )}
+                    {" · "}
+                    {lane.threads.length}
                   </span>
                 </div>
                 <ul className="flex flex-col">
@@ -336,7 +348,13 @@ function AgentLanes({
                       })
                     }
                   >
-                    {showAll ? "Show fewer" : `Show all ${lane.threads.length}`}
+                    {showAll ? (
+                      <T>Show fewer</T>
+                    ) : (
+                      <T>
+                        Show all <Var>{lane.threads.length}</Var>
+                      </T>
+                    )}
                   </Button>
                 ) : null}
               </div>

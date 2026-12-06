@@ -106,6 +106,36 @@ describe("theme color field", () => {
     await echo("#ffffff");
     expect(slider(HUE).getAttribute("aria-valuenow")).toBe("10");
   });
+
+  it("keeps a translucent color's alpha when a hex value is typed", async () => {
+    await using screen = await renderThemeField("#22ccff80");
+    const { onChange } = screen;
+
+    await userEvent.fill(byLabel("Accent color picker hex value"), "#ff0000");
+    expect(onChange).toHaveBeenLastCalledWith("accent", "#ff000080");
+  });
+
+  it("keeps focus on the saturation slider after clicking the plane so arrow keys adjust it", async () => {
+    await using _screen = await render(<ControlledThemeField />);
+    await open("Choose Accent color color");
+
+    const hex = byLabel<HTMLInputElement>("Accent color picker hex value");
+    const saturation = slider("Accent color saturation");
+
+    await userEvent.click(hex);
+    expect(document.activeElement).toBe(hex);
+
+    await userEvent.click(byLabel(PLANE));
+    expect(document.activeElement).toBe(saturation);
+
+    const clickedHex = hex.value;
+    const clickedSaturation = Number(saturation.value);
+    await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+    expect(document.activeElement).toBe(saturation);
+    expect(Number(saturation.value)).toBeCloseTo(clickedSaturation + 10, 5);
+    expect(hex.value).not.toBe(clickedHex);
+  });
 });
 
 async function renderAccentPicker(value: string) {

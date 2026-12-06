@@ -11,9 +11,8 @@ const WEB_ICON_FILENAMES = [
   "favicon-16x16.png",
   "favicon-32x32.png",
   "favicon.ico",
-  "icon-192.png",
-  "icon-512.png",
-  "icon-maskable-512.png",
+  "icon-192x192.png",
+  "icon-512x512.png",
 ];
 
 it.layer(NodeServices.layer)("apply-web-brand-assets", (it) => {
