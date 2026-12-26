@@ -42,6 +42,8 @@ const SOCIAL_SOURCE =
 const DOCUMENT_SOURCE =
   /excel|\bword\b|powerpoint|google (docs|sheets|slides|drive)|\bdocs\b|\bsheets\b|\bslides\b|\bdrive\b|notion|numbers|pages|keynote|dropbox|\bbox\b|onedrive|sharepoint|airtable|canva|figma/i;
 const DOCUMENT_FILE = /\.(docx?|xlsx?|xlsm|csv|tsv|pptx?|pdf|odt|ods|odp|rtf|pages|numbers|key)$/i;
+/** Where T4 keeps a file that came with a message, which shows it under its real name. */
+const SENT_FILE = /[\\/]attachments[\\/][^\\/]*[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[^\\/]*$/;
 const OUTBOX_DIR = `${COMPANY_DIR}/outbox/`;
 const OUTBOX_DRAFT = new RegExp(`(?:^|/)(${OUTBOX_DIR}[^/]+\\.md)$`);
 // Dev previews already show under Servers; only the outside web is cowork.
@@ -128,7 +130,7 @@ export function deriveThreadWorkActivity(
           target: { _tag: "draft", path: draft },
           lastOrdinal: ordinal,
         });
-      } else if (DOCUMENT_FILE.test(path)) {
+      } else if (DOCUMENT_FILE.test(path) && !SENT_FILE.test(path)) {
         touch({
           key: `file:${path}`,
           kind: "documents",
