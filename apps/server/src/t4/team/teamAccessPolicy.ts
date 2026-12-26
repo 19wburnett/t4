@@ -35,7 +35,7 @@ const UNLIMITED_OWNER_QUOTA: TeamMachineResourceQuota = {
 };
 
 /** Whether a session belongs to the machine owner (not a company member). */
-export function isOwnerSession(session: SessionIdentity): boolean {
+function isOwnerSession(session: SessionIdentity): boolean {
   return companyMemberIdFromSubject(session.subject) === null;
 }
 

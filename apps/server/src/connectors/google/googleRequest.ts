@@ -47,7 +47,10 @@ export const makeGoogleRequest = (input: {
           { code: response.status },
         );
       }
-      return init.raw ? response.text() : response.json();
+      if (init.raw) return response.text();
+      if (response.status === 204) return {};
+      const text = await response.text();
+      return text.trim() === "" ? {} : JSON.parse(text);
     }
     throw new Error("Google refused T4's access token.");
   };

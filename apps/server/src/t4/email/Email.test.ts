@@ -97,6 +97,7 @@ const fakeGmail = () => {
   const requests: Array<string> = [];
   /** How many of the next requests Google turns away as too many, or sends without saying so. */
   const limit = { reads: 0, changes: 0, silent: 0 };
+  let emptyAttachments = false;
   const sent: Array<{ readonly raw: string; readonly threadId: string }> = [];
   let version = 1;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -117,7 +118,9 @@ const fakeGmail = () => {
     }
     if (collection === "threads" && id === undefined) {
       if (url.searchParams.get("q")?.includes("has:attachment")) {
-        return json({ threads: [{ id: "roof" }] });
+        return emptyAttachments
+          ? new Response("", { status: 200 })
+          : json({ threads: [{ id: "roof" }] });
       }
       return json({
         threads: [
@@ -158,7 +161,15 @@ const fakeGmail = () => {
     if (attachment !== undefined) return json({ data: b64("%PDF") });
     return json(mail.find((message) => message.id === id) ?? {});
   };
-  return { requests, sent, limit, broker: { url: "https://broker.example.test", fetch } };
+  return {
+    requests,
+    sent,
+    limit,
+    setEmptyAttachments: (value: boolean) => {
+      emptyAttachments = value;
+    },
+    broker: { url: "https://broker.example.test", fetch },
+  };
 };
 
 const withEmail = <A, E>(
@@ -237,6 +248,10 @@ describe("Email", () => {
         yield* email.update({ connectorId: account, conversationId: roof, change: "read" });
         const [again] = (yield* email.list(input)).conversations;
         expect(again?.unread).toBe(false);
+
+        gmail.setEmptyAttachments(true);
+        const [withoutFiles] = (yield* email.list(input)).conversations;
+        expect(withoutFiles?.hasAttachments).toBe(false);
       }),
     ),
   );

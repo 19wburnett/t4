@@ -1903,6 +1903,10 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
               transport: { type: "http", url: "https://example.com/mcp", headers: [] },
             },
             {
+              name: "flipped",
+              transport: { type: "stdio", command: "node", args: [], env: [] },
+            },
+            {
               name: "linear",
               transport: {
                 type: "http",
@@ -1949,6 +1953,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                       wrapped: { command: "npx", args: ["-p", "@playwright/mcp", "gateway"] },
                       shared: { command: "node" },
                       switched: { command: "node" },
+                      flipped: { url: "https://flipped.example.com/mcp" },
                       remote: { url: "https://example.com/mcp" },
                       "dotted.name": { command: "node" },
                     },
@@ -2001,10 +2006,8 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         args: [],
         env: { T3CODE_THREAD_ID: `thread-${scenario}`, T3CODE_MCP_SERVER: "1" },
       });
-      assert.deepEqual(config["mcp_servers.switched"], {
-        url: "https://example.com/mcp",
-        http_headers: {},
-      });
+      assert.notProperty(config, "mcp_servers.switched");
+      assert.notProperty(config, "mcp_servers.flipped");
       assert.equal(config["mcp_servers.remote.enabled"], false);
       assert.deepEqual(config["mcp_servers.linear"], {
         url: "https://mcp.linear.app/mcp",
@@ -2032,6 +2035,85 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         },
         enabled_tools: ["t3_thread_wait", "delegate_task"],
         omit_tools_from: ["code_mode", "deferred"],
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps stdio MCP servers direct when Codex config already defines them as stdio", () =>
+    Effect.gen(function* () {
+      const scenario = "relay-overlapping-stdio-mcp";
+      const relayedNames: Array<string> = [];
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-mcp-relay"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: true,
+        relayCommands: (session) =>
+          Effect.sync(() => {
+            const servers = (session.tools?.servers ?? []).map((server) => {
+              if (server.transport.type !== "stdio" || server.eager) return server;
+              relayedNames.push(server.name);
+              return {
+                name: server.name,
+                transport: {
+                  type: "http" as const,
+                  url: `http://127.0.0.1:43123/mcp/up/~${server.name}`,
+                  headers: [
+                    { name: "Authorization", value: "Bearer secret-codex-token", sensitive: true },
+                  ],
+                },
+              };
+            });
+            return { ...session, tools: { ...session.tools!, servers } };
+          }),
+        tools: {
+          servers: [
+            {
+              name: "shared",
+              transport: { type: "stdio", command: "uvx", args: ["shared"], env: [] },
+            },
+            {
+              name: "managed",
+              transport: { type: "stdio", command: "uvx", args: ["managed"], env: [] },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "relay",
+        },
+      });
+      const { controller } = yield* openCodexHarness({
+        scenario,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "config/read"
+              ? Effect.succeed({
+                  config: {
+                    mcp_servers: {
+                      shared: { command: "uvx", args: ["shared"] },
+                    },
+                  },
+                  origins: {},
+                })
+              : method === "configRequirements/read"
+                ? Effect.succeed({ requirements: null })
+                : fallback(),
+        },
+      });
+      const startParams = controller.requests().find((request) => request.method === "thread/start")
+        ?.params as { readonly config?: Record<string, unknown> };
+      const config = startParams?.config ?? {};
+      assert.deepEqual(relayedNames, ["managed"]);
+      assert.deepEqual(config["mcp_servers.shared"], {
+        command: "uvx",
+        args: ["shared"],
+        env: { T3CODE_THREAD_ID: `thread-${scenario}`, T3CODE_MCP_SERVER: "1" },
+      });
+      assert.deepEqual(config["mcp_servers.managed"], {
+        url: "http://127.0.0.1:43123/mcp/up/~managed",
+        http_headers: { Authorization: "Bearer secret-codex-token" },
       });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
