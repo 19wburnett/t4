@@ -5,6 +5,11 @@ import { compareSemverVersions } from "./semver.ts";
 
 const CLI_RELEASE_REPOSITORY = "19wburnett/t4";
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
+/** The installers of this repository. The ones at t3.codes put T3 Code on a computer. */
+const CLI_INSTALLERS_URL = `https://raw.githubusercontent.com/${CLI_RELEASE_REPOSITORY}/main/scripts`;
+export const CLI_INSTALL_SCRIPT_URL = `${CLI_INSTALLERS_URL}/install.sh`;
+export const CLI_INSTALL_COMMAND = `curl -fsSL ${CLI_INSTALL_SCRIPT_URL} | sh`;
+export const CLI_INSTALL_COMMAND_WINDOWS = `irm ${CLI_INSTALLERS_URL}/install.ps1 | iex`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
 
