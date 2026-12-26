@@ -73,6 +73,8 @@ interface Chat {
   deletedAt: DateTime.Utc | null;
   /** A task it gave to a chat of its own is still running, so it cannot be archived. */
   busy?: boolean;
+  /** Its agent is at work. */
+  live?: boolean;
 }
 
 /** A company folder on disk with real records and rules. Chats and the scheduler are lists. */
@@ -142,6 +144,10 @@ const withTeam = <A, E>(
             ThreadManagementService.ThreadManagementService.of({
               getThreadShell: (id) => Effect.sync(() => shellOf(id)),
               getThreadRecords: () => Effect.succeed({ thread: {}, subagents: [] } as never),
+              listProjectThreads: () =>
+                Effect.sync(() =>
+                  [...chats.keys()].filter((id) => chats.get(id)?.live).map((id) => shellOf(id)!),
+                ),
               stopDelegatedTasks: ({ threadId }) =>
                 Effect.sync(() => {
                   if (fail.stop !== true) chats.get(threadId)!.busy = false;
@@ -156,6 +162,7 @@ const withTeam = <A, E>(
                     chat.archivedAt = at;
                   }
                   if (command.type === "thread.unarchive") chat.archivedAt = null;
+                  if (command.type === "thread.stop") chat.live = false;
                   if (command.type === "thread.metadata.update" && command.title !== undefined) {
                     chat.title = command.title;
                   }
@@ -420,8 +427,10 @@ describe("Team", () => {
         });
         const task = ThreadId.make("a-task-of-hers");
         const someoneElses = ThreadId.make("someone-elses");
-        const chat = { title: "Look up subs", archivedAt: null, deletedAt: null };
+        const chat = { title: "Look up subs", archivedAt: null, deletedAt: null, live: true };
         chats.set(task, { ...chat, parentThreadId: first.threadId });
+        chats.set("miras", { ...chat, bot: "mira" });
+        chats.set("her-answer-to-mira", { ...chat, bot: "bea", parentThreadId: "miras" });
         // The Bea of another company.
         chats.set(someoneElses, { ...chat, bot: "bea", projectId: ProjectId.make("elm-homes") });
         const own = [...tasks.values()][0]!;
@@ -432,8 +441,8 @@ describe("Team", () => {
           createdFrom: { threadId: task },
         });
         tasks.set("other", { ...own, id: "other" as never, threadId: someoneElses });
-        for (const sourceThreadId of [first.threadId, task, someoneElses]) {
-          yield* policy.enqueueDecision({
+        const ask = (sourceThreadId: ThreadId) =>
+          policy.enqueueDecision({
             kind: "connector-mutation",
             actorAgent: "Bea",
             sourceThreadId,
@@ -444,22 +453,32 @@ describe("Team", () => {
             proposedAction: "Send an email",
             payloadPreview: "To: dana@example.test",
           });
-        }
+        yield* ask(first.threadId);
+        yield* ask(task);
+        // So many came after hers that hers are no longer on the page people look at.
+        yield* TestClock.adjust("1 minute");
+        yield* Effect.replicateEffect(ask(someoneElses), 200, { discard: true });
         // Refused while a task of hers runs on. She is still all there.
         chats.get(first.threadId)!.busy = true;
         fail.stop = true;
         const refusal = yield* Effect.flip(team.letGo(employee));
         expect(refusal.message).toContain("It has running tasks.");
         expect(tasks.size).toBe(4);
-        expect(yield* policy.listDecisions({ status: "pending" })).toHaveLength(3);
+        const waiting = policy
+          .listDecisions({ status: "pending", limit: PolicyKernelService.EVERY_DECISION })
+          .pipe(Effect.map((decisions) => decisions.map(({ sourceThreadId }) => sourceThreadId)));
+        expect(yield* waiting).toHaveLength(202);
 
         delete fail.stop;
         yield* team.letGo(employee);
         expect([...tasks.keys()]).toEqual(["other"]);
-        expect(yield* policy.listDecisions({ status: "pending" })).toMatchObject([
-          { sourceThreadId: someoneElses },
-        ]);
+        expect(new Set(yield* waiting)).toEqual(new Set([someoneElses]));
         expect(chats.get(first.threadId)?.archivedAt).not.toBeNull();
+        // Whatever she was doing elsewhere ended with it, and nobody else was stopped.
+        expect([...chats].flatMap(([id, { live }]) => (live ? [id] : []))).toEqual([
+          "miras",
+          someoneElses,
+        ]);
         // Adds nothing to the company's own rule.
         expect(yield* policy.listPolicies()).toMatchObject([{ mode: "full-access" }]);
 

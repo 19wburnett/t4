@@ -31,6 +31,8 @@ import { computePayloadHash } from "./canonicalJson.ts";
 import * as DecisionQueueStore from "./DecisionQueueStore.ts";
 
 const DEFAULT_LIST_LIMIT = 200;
+/** For whoever must not miss one. The default is a page to look at. */
+export const EVERY_DECISION = Number.MAX_SAFE_INTEGER;
 
 export class PolicyValidationError extends Schema.TaggedError<PolicyValidationError>()(
   "PolicyValidationError",

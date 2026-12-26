@@ -536,12 +536,36 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * Ends what they do in any other chat, such as an answer to a teammate or a job of its own. It
+   * would go on without the limits it had, because those are taken away next.
+   */
+  const stopElsewhere = Effect.fn("Team.stopElsewhere")(function* (
+    employee: EmployeeRef,
+    reason: string,
+  ) {
+    const live = yield* threads.listProjectThreads({
+      includeSubagents: true,
+      liveCandidatesOnly: true,
+    });
+    for (const { id: threadId } of live) {
+      const behind = yield* employeesBehind(chatsHere, threadId);
+      if (!behind.some((one) => isSameEmployee(one, employee))) continue;
+      const commandId = yield* newCommandId;
+      yield* threads.dispatch({ type: "thread.stop", commandId, threadId, reason });
+    }
+  });
+
   /** What someone, or a chat that works for them, still asks for would go out after they left. */
   const withdrawRequests = Effect.fn("Team.withdrawRequests")(function* (
     employee: EmployeeRef,
     name: string,
   ) {
-    const waiting = yield* policy.listDecisions({ status: "pending", viewerRole: "owner" });
+    const waiting = yield* policy.listDecisions({
+      status: "pending",
+      viewerRole: "owner",
+      limit: PolicyKernelService.EVERY_DECISION,
+    });
     for (const { id, sourceThreadId, summary, createdAt } of waiting) {
       const behind =
         sourceThreadId === null ? [] : yield* employeesBehind(chatsHere, sourceThreadId);
@@ -573,11 +597,11 @@ const make = Effect.gen(function* () {
     const employee = yield* readEmployee(projectId, employeeId);
     const person = { companyId: projectId, id: employeeId };
     const { chat } = yield* findChat(projectId, employeeId);
+    const reason = `${employee.title} was let go.`;
+    const notStopped = chatFailure(`Could not stop what ${employee.title} is working on.`);
     // First, because it is what can be refused, and then nothing else has changed yet.
     if (chat !== null && chat.archivedAt === null) {
-      yield* stopTasks(chat.id, `${employee.title} was let go.`).pipe(
-        Effect.catch(chatFailure(`Could not stop what ${employee.title} is working on.`)),
-      );
+      yield* stopTasks(chat.id, reason).pipe(Effect.catch(notStopped));
       yield* dispatch(
         (commandId) => ({ type: "thread.archive", commandId, threadId: chat.id }),
         `Could not archive the chat with ${employee.title}.`,
@@ -591,6 +615,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.catch(storage(`Could not end ${employee.title}'s duties.`))),
       { discard: true },
     );
+    yield* stopElsewhere(person, reason).pipe(Effect.catch(notStopped));
     yield* withdrawRequests(person, employee.title).pipe(
       Effect.catch(storage(`Could not withdraw what ${employee.title} still asked for.`)),
     );

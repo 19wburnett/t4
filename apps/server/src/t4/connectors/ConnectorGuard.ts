@@ -298,23 +298,34 @@ const make = Effect.gen(function* () {
     review: { connector, action },
     since,
   }) {
-    const decisions = yield* policy.listDecisions({
-      kind: "connector-mutation",
-      statuses: ["pending", "approved", "executed"],
+    const kind = "connector-mutation";
+    // One that waits counts however old it is, or the same email could be approved twice.
+    const waiting = yield* policy.listDecisions({
+      kind,
+      status: "pending",
       viewerRole: "owner",
+      limit: PolicyKernelService.EVERY_DECISION,
     });
-    return decisions.filter(
+    const answered =
+      since == null
+        ? []
+        : (yield* policy.listDecisions({
+            kind,
+            statuses: ["approved", "executed"],
+            viewerRole: "owner",
+          })).filter(
+            ({ decidedAt }) =>
+              decidedAt !== null && Date.parse(decidedAt) >= DateTime.toEpochMillis(since),
+          );
+    // First what was approved: that is not done again, even if an older one still waits.
+    return [...answered, ...waiting].filter(
       (decision) =>
         decision.targetLabel === connector &&
         decision.summary === action.summary &&
         // An agent can file a request of its own in the same words. T4 makes no call for it.
         holdsCall(decision) &&
         // One that failed may be tried again.
-        decision.decisionNote?.startsWith(NOT_DONE) !== true &&
-        (decision.status === "pending" ||
-          (since != null &&
-            decision.decidedAt !== null &&
-            Date.parse(decision.decidedAt) >= DateTime.toEpochMillis(since))),
+        decision.decisionNote?.startsWith(NOT_DONE) !== true,
     );
   });
 

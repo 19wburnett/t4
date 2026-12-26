@@ -913,11 +913,12 @@ it.layer(makeTestLayer())("work a link starts", (it) => {
       );
       const shell = yield* projections.getThreadShell(samsThreadId);
       assert.deepEqual(companyFieldsOf(shell ?? {}), { memberId: "sam" });
-      assert.equal(shell?.bot, "marketer");
+      // Only the owner starts a chat with an AI employee.
+      assert.equal(shell?.bot, undefined);
 
-      const thread = (yield* threads.getThreadProjection(samsThreadId)).thread;
+      const { thread } = yield* threads.getThreadProjection(samsThreadId);
       const child = makeSubagentChildThread({
-        parentThread: thread,
+        parentThread: { ...thread, bot: CompanyBrainRecordId.make("marketer") },
         childThreadId: ThreadId.make("thread:sams-child"),
         parentNodeId: NodeId.make("node:sams-child"),
         activeProviderThreadId: null,
