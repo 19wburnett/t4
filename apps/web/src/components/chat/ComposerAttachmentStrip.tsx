@@ -15,6 +15,7 @@ import {
   FolderIcon,
   ImageIcon,
   KeyRoundIcon,
+  MailIcon,
   PaperclipIcon,
   PlayIcon,
   XIcon,
@@ -44,6 +45,7 @@ import {
 import { cn } from "~/lib/utils";
 import { getRestingComposerImagePreviewCounts } from "../composerFooterLayout";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { useAttachEmail } from "../email/useAttachEmail";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { AttachmentImage } from "../media/AttachmentImage";
@@ -849,19 +851,22 @@ export function ComposerAttachInput({
 
 export function ComposerAttachButton({
   onOpenPicker,
+  onPickFiles,
   onPickFolder,
   onAddSecret,
 }: {
   readonly onOpenPicker: () => void;
+  readonly onPickFiles: (files: File[]) => void;
   /** Present when a folder can be attached; the button then opens a menu. */
   readonly onPickFolder?: (() => void) | undefined;
   /** Present when the environment can keep a key out of chat; the button then opens a menu. */
   readonly onAddSecret?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const email = useAttachEmail(onPickFiles);
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
   const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined && onAddSecret === undefined) {
+  if (onPickFolder === undefined && onAddSecret === undefined && email.open === undefined) {
     return (
       <SharedTooltipTrigger
         render={
@@ -885,12 +890,14 @@ export function ComposerAttachButton({
     );
   }
   const label =
-    onAddSecret === undefined
-      ? gt`Attach files or a folder`
-      : onPickFolder === undefined
-        ? gt`Attach files or a secret`
-        : gt`Attach`;
-  return (
+    email.open !== undefined
+      ? gt`Attach`
+      : onAddSecret === undefined
+        ? gt`Attach files or a folder`
+        : onPickFolder === undefined
+          ? gt`Attach files or a secret`
+          : gt`Attach`;
+  const menu = (
     <Menu>
       <SharedTooltipTrigger
         render={
@@ -913,6 +920,12 @@ export function ComposerAttachButton({
             <T context="attach menu item, opens a folder picker">Folder…</T>
           </MenuItem>
         ) : null}
+        {email.open ? (
+          <MenuItem onClick={email.open}>
+            <MailIcon />
+            <T context="attach menu item, opens a dialog to pick an email">Email…</T>
+          </MenuItem>
+        ) : null}
         {onAddSecret ? (
           <MenuItem onClick={onAddSecret}>
             <KeyRoundIcon />
@@ -923,5 +936,11 @@ export function ComposerAttachButton({
         ) : null}
       </MenuPopup>
     </Menu>
+  );
+  return (
+    <>
+      {menu}
+      {email.dialog}
+    </>
   );
 }

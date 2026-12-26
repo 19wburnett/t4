@@ -35,7 +35,8 @@ example `https://mcp.linear.app/mcp`.
 
 Choose **Connect Google** and sign in with your Google account. Agents can then
 search and read Gmail, write drafts, send mail, list and create Calendar events,
-find and read Drive files, create Docs, and look up Contacts. Google returns you
+find and read Drive files, create Docs, and look up Contacts. You can read your
+own mail in T4 too, under [Email](./email.md). Google returns you
 to a T4 page that asks you to confirm which T4 should get the sign-in; continue
 only if you just started connecting Google. To switch accounts or fix a
 connection marked **Not working**, choose **Reconnect**. Removing the connector

@@ -228,6 +228,7 @@ export const make = Effect.gen(function* () {
     capabilities: {
       artifacts: true,
       artifactSharing: true,
+      email: true,
       repositoryIdentity: true,
       connectionProbe: true,
       attachmentUploads: true,

@@ -27,6 +27,7 @@ import * as ArtifactShares from "./artifacts/ArtifactShares.ts";
 import * as ArtifactStore from "./artifacts/ArtifactStore.ts";
 import { makeCompanyMemberFence } from "./companyMemberFence.ts";
 import * as ConnectorGuard from "./connectors/ConnectorGuard.ts";
+import * as Email from "./email/Email.ts";
 import * as MuseReviews from "./MuseReviews.ts";
 import * as PolicyKernelService from "./policy/PolicyKernelService.ts";
 import * as Team from "./team/Team.ts";
@@ -78,6 +79,11 @@ export const T4_WS_RPC_TAGS = [
   WS_METHODS.companyBrainConnect,
   WS_METHODS.companyBrainSync,
   WS_METHODS.companyBrainDisconnect,
+  WS_METHODS.emailList,
+  WS_METHODS.emailRead,
+  WS_METHODS.emailOpenAttachment,
+  WS_METHODS.emailUpdate,
+  WS_METHODS.emailReply,
   WS_METHODS.teamHire,
   WS_METHODS.teamOpenChat,
   WS_METHODS.teamUpdate,
@@ -199,6 +205,9 @@ export const layer = (options: {
       const museBridge = yield* MuseBridge.MuseBridge;
       const companyBrain = yield* CompanyBrain.CompanyBrain;
       const companyBrainSource = yield* CompanyBrainSource.CompanyBrainSource;
+      const email = yield* Email.Email;
+      const ownersMail = <A, E, R>(use: Effect.Effect<A, E, R>) =>
+        member.assertOwner("open their email").pipe(Effect.andThen(use));
       const team = yield* Team.Team;
       /** Employees work as the owner, as routines do. */
       const manageTeam = <A, E, R>(change: Effect.Effect<A, E, R>) =>
@@ -299,6 +308,13 @@ export const layer = (options: {
         [WS_METHODS.companyBrainSync]: ({ projectId }) => companyBrainSource.sync(projectId),
         [WS_METHODS.companyBrainDisconnect]: ({ projectId }) =>
           companyBrainSource.disconnect(projectId),
+        [WS_METHODS.emailList]: (input) => ownersMail(email.list(input)),
+        [WS_METHODS.emailRead]: (input) => ownersMail(email.read(input)),
+        [WS_METHODS.emailOpenAttachment]: (input) => ownersMail(email.openAttachment(input)),
+        [WS_METHODS.emailUpdate]: (input) => ownersMail(email.update(input)).pipe(Effect.as({})),
+        // Closing the app right after Send must not leave open whether the answer went out.
+        [WS_METHODS.emailReply]: (input) =>
+          ownersMail(email.reply(input)).pipe(Effect.uninterruptible),
         [WS_METHODS.teamHire]: (input) => manageTeam(team.hire(input)),
         [WS_METHODS.teamOpenChat]: (input) => manageTeam(team.openChat(input)),
         [WS_METHODS.teamUpdate]: (input) => manageTeam(team.update(input)),
@@ -394,6 +410,7 @@ export const shared = Effect.gen(function* () {
     | CompanyChannels.CompanyChannels
     | Connectors.Connectors
     | ConnectorGuard.ConnectorGuard
+    | Email.Email
     | PolicyKernelService.PolicyKernelService
     | WebsiteAccessService.WebsiteAccessService
     | ArtifactShares.ArtifactShares
@@ -414,6 +431,7 @@ export const shared = Effect.gen(function* () {
         CompanyChannels.CompanyChannels,
         Connectors.Connectors,
         ConnectorGuard.ConnectorGuard,
+        Email.Email,
         PolicyKernelService.PolicyKernelService,
         WebsiteAccessService.WebsiteAccessService,
         ArtifactShares.ArtifactShares,

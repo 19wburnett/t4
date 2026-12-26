@@ -89,6 +89,7 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   LayersIcon,
+  MailIcon,
   WorkflowIcon,
   HandIcon,
 } from "lucide-react";
@@ -138,6 +139,7 @@ import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
+import { emailMachinesAtom } from "~/state/email";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -636,6 +638,7 @@ function OpenCommandPaletteDialog(props: {
       )
     : undefined;
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
+  const emailReachable = useAtomValue(emailMachinesAtom).length > 0;
   const artifactsReachable = environments.some(
     (environment) => environment.serverConfig?.environment.capabilities.artifacts === true,
   );
@@ -2487,6 +2490,19 @@ function OpenCommandPaletteDialog(props: {
       await navigate({ to: "/needs-you" });
     },
   });
+
+  if (emailReachable) {
+    actionItems.push({
+      kind: "action",
+      value: "action:email",
+      searchTerms: ["email", "mail", "gmail", "inbox", "messages"],
+      title: gt`Open email`,
+      icon: <MailIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/email", search: {} });
+      },
+    });
+  }
 
   if (artifactsReachable) {
     actionItems.push({

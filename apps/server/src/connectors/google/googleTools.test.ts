@@ -1,14 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { buildRawMessage, headerLine, messageText } from "./googleTools.ts";
-
-const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64url");
+import { answerHeaders, buildRawMessage, headerLine } from "./googleTools.ts";
 
 describe("buildRawMessage", () => {
-  it("encodes a non-ASCII subject and keeps the body as UTF-8", () => {
+  it("encodes a non-ASCII subject and name, and keeps the body as UTF-8", () => {
     const raw = Buffer.from(
       buildRawMessage({
-        to: ["a@x.test"],
+        to: ["a@x.test", 'José Ruiz <jose@x.test>, "Fox, Dana" <dana@x.test>'],
         cc: ["b@x.test"],
         subject: "Café plan",
         body: "Hola 👋",
@@ -17,7 +15,9 @@ describe("buildRawMessage", () => {
     ).toString("utf8");
     expect(raw).toBe(
       [
-        "To: a@x.test",
+        "To: a@x.test,",
+        ` =?UTF-8?B?${Buffer.from("José Ruiz").toString("base64")}?= <jose@x.test>,`,
+        ' "Fox, Dana" <dana@x.test>',
         "Cc: b@x.test",
         `Subject: =?UTF-8?B?${Buffer.from("Café plan").toString("base64")}?=`,
         "MIME-Version: 1.0",
@@ -27,6 +27,27 @@ describe("buildRawMessage", () => {
         "Hola 👋",
       ].join("\r\n"),
     );
+  });
+});
+
+describe("an answer", () => {
+  it("names the message it answers, so every mail program shows it in the conversation", () => {
+    const raw = Buffer.from(
+      buildRawMessage({
+        to: ["a@x.test"],
+        subject: "Re: Plans",
+        body: "Thanks",
+        ...answerHeaders([
+          { name: "Message-Id", value: "<2@x.test>" },
+          { name: "References", value: "<0@x.test>\r\n <1@x.test>" },
+        ]),
+      }),
+      "base64url",
+    ).toString("utf8");
+    expect(raw).toContain(
+      "In-Reply-To: <2@x.test>\r\nReferences: <0@x.test>\r\n <1@x.test>\r\n <2@x.test>\r\n",
+    );
+    expect(answerHeaders([])).toEqual({});
   });
 });
 
@@ -43,42 +64,5 @@ describe("a line break in a header", () => {
     expect(raw.split("\r\n").filter((line) => /^bcc:/i.test(line))).toEqual([]);
     // Shown as dana@example.com, sent to someone else.
     expect(headerLine("\u202emoc.elpmaxe@anad\u202c")).toBe("moc.elpmaxe@anad");
-  });
-});
-
-describe("messageText", () => {
-  it.each([
-    [
-      "plain text wins over HTML",
-      {
-        mimeType: "multipart/alternative",
-        parts: [
-          { mimeType: "text/html", body: { data: b64("<p>Hi</p>") } },
-          { mimeType: "text/plain", body: { data: b64("Hi there") } },
-        ],
-      },
-      "Hi there",
-    ],
-    [
-      "HTML-only mail loses its tags",
-      {
-        mimeType: "multipart/mixed",
-        parts: [
-          {
-            mimeType: "multipart/alternative",
-            parts: [
-              {
-                mimeType: "text/html",
-                body: { data: b64("<style>p{}</style><p>Q3 &amp; Q4</p><br>Thanks") },
-              },
-            ],
-          },
-        ],
-      },
-      "Q3 & Q4\n\nThanks",
-    ],
-    ["no body at all", { mimeType: "multipart/mixed", parts: [] }, ""],
-  ])("%s", (_name, payload, expected) => {
-    expect(messageText(payload)).toBe(expected);
   });
 });

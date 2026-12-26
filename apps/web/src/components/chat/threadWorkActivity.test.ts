@@ -62,8 +62,19 @@ describe("deriveThreadWorkActivity", () => {
       row({ type: "file_change", fileName: "reports/q3.xlsx" }),
       row({ type: "file_change", fileName: "/home/me/acme/company/outbox/follow-up-acme.md" }),
       row({ type: "file_change", fileName: "company/outbox/archive/old.md" }),
+      row({ type: "file_change", fileName: "attachments/plans.pdf" }),
+      // What someone sent along, opened by the agent.
+      row({
+        type: "dynamic_tool",
+        toolName: "Read",
+        input: {
+          file_path:
+            "/home/me/.t3/userdata/attachments/bea-6306b61f-dcd6-426b-9262-ee25d6eb535e-csv.csv",
+        },
+      }),
     ]);
     expect(items.map((item) => [item.kind, item.label, item.target])).toEqual([
+      ["documents", "plans.pdf", { _tag: "file", path: "attachments/plans.pdf" }],
       ["email", "follow-up-acme", { _tag: "draft", path: "company/outbox/follow-up-acme.md" }],
       ["documents", "q3.xlsx", { _tag: "file", path: "reports/q3.xlsx" }],
     ]);

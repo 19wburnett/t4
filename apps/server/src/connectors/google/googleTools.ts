@@ -1,7 +1,11 @@
 // Plain promises over fetch, called through the promise-based ConnectorClient like the MCP SDK.
-// oxlint-disable effecttsgo/global-date -- Token expiry and calendar ranges use the wall clock outside Effect.
+// oxlint-disable effecttsgo/global-date -- Calendar ranges use the wall clock outside Effect.
 import { type ConnectorClient, httpStatus, type UpstreamTool } from "../connectorClient.ts";
-import { type GoogleBroker, refreshTokens } from "./googleOAuth.ts";
+import { type GmailHeader, type GmailPart, headerOf, messageText } from "./gmailBody.ts";
+import type { GoogleBroker } from "./googleOAuth.ts";
+import { makeGoogleRequest } from "./googleRequest.ts";
+
+export const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 const MAX_TEXT_CHARS = 100_000;
 const DEFAULT_LIMIT = 10;
@@ -134,9 +138,6 @@ const base64UrlEncode = (text: string) =>
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 
-const base64UrlDecode = (data: string) =>
-  Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
-
 const encodeHeader = (value: string) =>
   /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString("base64")}?=`;
 
@@ -150,18 +151,62 @@ export const headerLine = (value: string) =>
     .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "")
     .trim();
 
+/** `Name <address>` with the name in a form every mail server passes on. */
+const encodeMailbox = (value: string) => {
+  const line = headerLine(value);
+  const [, name, address] = /^"?(.*?)"?\s*(<[^<>]+>)$/.exec(line) ?? [];
+  return name === undefined || encodeHeader(name) === name
+    ? line
+    : `${encodeHeader(name)} ${address}`;
+};
+/** `"Fox, Dana" <dana@example.com>, lee@example.com` as its addresses. */
+const splitMailboxes = (value: string) =>
+  headerLine(value).match(/(?:"(?:\\.|[^"\\])*"|<[^<>]*>|[^,])+/g) ?? [];
+// Long header lines are cut in transit, so these go one address to a line.
+const mailboxes = (values: ReadonlyArray<string>) =>
+  values
+    .flatMap(splitMailboxes)
+    .map(encodeMailbox)
+    .filter((mailbox) => mailbox !== "")
+    .join(",\r\n ");
+
+interface Answer {
+  readonly inReplyTo?: string;
+  readonly references?: string;
+}
+
+/**
+ * Ties an answer to the message with these headers. Gmail goes by its own thread ids, but other
+ * mail programs would show the answer as a new email.
+ */
+export const answerHeaders = (headers: ReadonlyArray<GmailHeader> | undefined): Answer => {
+  const inReplyTo = headerLine(headerOf(headers, "Message-ID"));
+  return inReplyTo === ""
+    ? {}
+    : {
+        inReplyTo,
+        references: `${headerLine(headerOf(headers, "References"))} ${inReplyTo}`.trim(),
+      };
+};
+
 /** An RFC 5322 message Gmail accepts as `raw`, base64url-encoded. */
-export const buildRawMessage = (input: {
-  readonly to: ReadonlyArray<string>;
-  readonly cc?: ReadonlyArray<string> | undefined;
-  readonly subject: string;
-  readonly body: string;
-}) =>
+export const buildRawMessage = (
+  input: {
+    readonly to: ReadonlyArray<string>;
+    readonly cc?: ReadonlyArray<string> | undefined;
+    readonly subject: string;
+    readonly body: string;
+  } & Answer,
+) =>
   base64UrlEncode(
     [
-      `To: ${input.to.map(headerLine).join(", ")}`,
-      ...(input.cc && input.cc.length > 0 ? [`Cc: ${input.cc.map(headerLine).join(", ")}`] : []),
+      `To: ${mailboxes(input.to)}`,
+      ...(input.cc && input.cc.length > 0 ? [`Cc: ${mailboxes(input.cc)}`] : []),
       `Subject: ${encodeHeader(headerLine(input.subject))}`,
+      ...(input.inReplyTo === undefined ? [] : [`In-Reply-To: ${input.inReplyTo}`]),
+      ...(input.references === undefined
+        ? []
+        : [`References: ${input.references.split(/\s+/).join("\r\n ")}`]),
       "MIME-Version: 1.0",
       "Content-Type: text/plain; charset=UTF-8",
       "Content-Transfer-Encoding: 8bit",
@@ -169,41 +214,6 @@ export const buildRawMessage = (input: {
       input.body,
     ].join("\r\n"),
   );
-
-interface GmailPart {
-  readonly mimeType?: string;
-  readonly body?: { readonly data?: string };
-  readonly parts?: ReadonlyArray<GmailPart>;
-}
-
-const findPart = (part: GmailPart, mimeType: string): string | undefined => {
-  if (part.mimeType === mimeType && part.body?.data) return base64UrlDecode(part.body.data);
-  for (const child of part.parts ?? []) {
-    const found = findPart(child, mimeType);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-};
-
-const stripHtml = (html: string) =>
-  html
-    .replace(/<(script|style)[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>|<\/p>|<\/div>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-/** The message's plain text, falling back to its HTML with the tags removed. */
-export const messageText = (payload: GmailPart) =>
-  findPart(payload, "text/plain") ??
-  (() => {
-    const html = findPart(payload, "text/html");
-    return html === undefined ? "" : stripHtml(html);
-  })();
 
 const truncate = (text: string) =>
   text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}\n[truncated]` : text;
@@ -234,11 +244,6 @@ const required = (args: Args, key: string) => {
   return value;
 };
 
-const header = (
-  headers: ReadonlyArray<{ name: string; value: string }> | undefined,
-  name: string,
-) => headers?.find((entry) => entry.name.toLowerCase() === name.toLowerCase())?.value ?? "";
-
 const eventTime = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) ? { date: value } : { dateTime: value };
 
@@ -247,72 +252,50 @@ export const makeGoogleClient = (input: {
   readonly refreshToken: string;
   readonly broker: GoogleBroker;
 }): ConnectorClient => {
-  let token: { readonly value: string; readonly expiresAtMs: number } | undefined;
+  const request = makeGoogleRequest(input);
 
-  const accessToken = async (force: boolean) => {
-    if (!force && token !== undefined && token.expiresAtMs - 60_000 > Date.now()) {
-      return token.value;
-    }
-    const fresh = await refreshTokens(input.broker, input.refreshToken);
-    token = { value: fresh.accessToken, expiresAtMs: fresh.expiresAtMs };
-    return token.value;
+  /** Ties an answer to the newest message in its conversation. */
+  const inConversation = async (
+    threadId: string | undefined,
+  ): Promise<Answer & { readonly threadId?: string }> => {
+    if (threadId === undefined || threadId === "") return {};
+    const { messages = [] } = (await request(
+      `${GMAIL_API}/threads/${encodeURIComponent(threadId)}?format=metadata&metadataHeaders=Message-ID&metadataHeaders=References`,
+    )) as {
+      messages?: ReadonlyArray<{ labelIds?: ReadonlyArray<string>; payload?: GmailPart }>;
+    };
+    return {
+      threadId,
+      ...answerHeaders(
+        messages.findLast(({ labelIds }) => labelIds?.includes("DRAFT") !== true)?.payload?.headers,
+      ),
+    };
   };
-
-  const request = async (
-    url: string,
-    init: { readonly method?: string; readonly body?: unknown; readonly raw?: true } = {},
-  ) => {
-    // A 401 here means the access token lapsed before Google ran anything, so one retry is safe.
-    for (const force of [false, true]) {
-      const response = await input.broker.fetch(url, {
-        method: init.method ?? "GET",
-        headers: {
-          authorization: `Bearer ${await accessToken(force)}`,
-          ...(init.body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      });
-      if (response.status === 401 && !force) continue;
-      if (!response.ok) {
-        const json = (await response.json().catch(() => ({}))) as {
-          error?: { message?: string };
-        };
-        throw Object.assign(
-          new Error(json.error?.message ?? `Google returned ${response.status}.`),
-          { code: response.status },
-        );
-      }
-      return init.raw ? response.text() : response.json();
-    }
-    throw new Error("Google refused T4's access token.");
-  };
-
-  const gmail = "https://gmail.googleapis.com/gmail/v1/users/me";
 
   const handlers: Record<string, (args: Args) => Promise<unknown>> = {
     gmail_search: async (args) => {
       const query = new URLSearchParams({ maxResults: String(argLimit(args)) });
       const q = argString(args, "query");
       if (q) query.set("q", q);
-      const list = (await request(`${gmail}/messages?${query}`)) as {
+      const list = (await request(`${GMAIL_API}/messages?${query}`)) as {
         messages?: ReadonlyArray<{ id: string }>;
       };
       return Promise.all(
         (list.messages ?? []).map(async ({ id }) => {
           const message = (await request(
-            `${gmail}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,
+            `${GMAIL_API}/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,
           )) as {
             id: string;
             threadId: string;
             snippet: string;
-            payload?: { headers?: Array<{ name: string; value: string }> };
+            payload?: { headers?: ReadonlyArray<GmailHeader> };
           };
           return {
             id: message.id,
             threadId: message.threadId,
-            from: header(message.payload?.headers, "From"),
-            subject: header(message.payload?.headers, "Subject"),
-            date: header(message.payload?.headers, "Date"),
+            from: headerOf(message.payload?.headers, "From"),
+            subject: headerOf(message.payload?.headers, "Subject"),
+            date: headerOf(message.payload?.headers, "Date"),
             snippet: message.snippet,
           };
         }),
@@ -320,47 +303,49 @@ export const makeGoogleClient = (input: {
     },
     gmail_read: async (args) => {
       const message = (await request(
-        `${gmail}/messages/${encodeURIComponent(required(args, "messageId"))}?format=full`,
+        `${GMAIL_API}/messages/${encodeURIComponent(required(args, "messageId"))}?format=full`,
       )) as {
         id: string;
         threadId: string;
-        payload: GmailPart & { headers?: Array<{ name: string; value: string }> };
+        payload: GmailPart;
       };
       const headers = message.payload.headers;
       return {
         id: message.id,
         threadId: message.threadId,
-        from: header(headers, "From"),
-        to: header(headers, "To"),
-        cc: header(headers, "Cc"),
-        subject: header(headers, "Subject"),
-        date: header(headers, "Date"),
+        from: headerOf(headers, "From"),
+        to: headerOf(headers, "To"),
+        cc: headerOf(headers, "Cc"),
+        subject: headerOf(headers, "Subject"),
+        date: headerOf(headers, "Date"),
         text: truncate(messageText(message.payload)),
       };
     },
     gmail_draft: async (args) => {
-      const threadId = argString(args, "threadId");
+      const { threadId, ...answer } = await inConversation(argString(args, "threadId"));
       const raw = buildRawMessage({
         to: argList(args, "to"),
         cc: argList(args, "cc"),
         subject: required(args, "subject"),
         body: required(args, "body"),
+        ...answer,
       });
-      const draft = (await request(`${gmail}/drafts`, {
+      const draft = (await request(`${GMAIL_API}/drafts`, {
         method: "POST",
         body: { message: { raw, ...(threadId ? { threadId } : {}) } },
       })) as { id: string; message: { id: string } };
       return { draftId: draft.id, messageId: draft.message.id };
     },
     gmail_send: async (args) => {
-      const threadId = argString(args, "threadId");
+      const { threadId, ...answer } = await inConversation(argString(args, "threadId"));
       const raw = buildRawMessage({
         to: argList(args, "to"),
         cc: argList(args, "cc"),
         subject: required(args, "subject"),
         body: required(args, "body"),
+        ...answer,
       });
-      const sent = (await request(`${gmail}/messages/send`, {
+      const sent = (await request(`${GMAIL_API}/messages/send`, {
         method: "POST",
         body: { raw, ...(threadId ? { threadId } : {}) },
       })) as { id: string; threadId: string };
@@ -495,6 +480,7 @@ export const makeGoogleClient = (input: {
   };
 
   return {
+    google: request,
     listTools: async () => GOOGLE_TOOLS,
     callTool: async (name, args) => {
       const handler = handlers[name];

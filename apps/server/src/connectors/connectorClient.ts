@@ -8,6 +8,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import packageJson from "../../package.json" with { type: "json" };
+import type { GoogleRequest } from "./google/googleRequest.ts";
 
 export interface UpstreamTool {
   readonly name: string;
@@ -26,6 +27,8 @@ export interface ConnectorClient {
   readonly listTools: () => Promise<ReadonlyArray<UpstreamTool>>;
   readonly callTool: (name: string, args: Record<string, unknown>) => Promise<UpstreamCallResult>;
   readonly close: () => Promise<void>;
+  /** Google's own APIs, for a Google account. */
+  readonly google?: GoogleRequest;
 }
 
 export interface ConnectorTarget {

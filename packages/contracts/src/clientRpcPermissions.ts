@@ -137,6 +137,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.teamLetGo]: AuthOrchestrationOperateScope,
   // Sending acts as the account with its saved credentials: whoever may change them.
   [WS_METHODS.companyChannelsSend]: AuthSettingsWriteScope,
+  // The owner's own mail. Listing and reading need the same scope, but a query cannot call a
+  // guarded method, so only the server checks those.
+  [WS_METHODS.emailOpenAttachment]: AuthSettingsWriteScope,
+  [WS_METHODS.emailUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.emailReply]: AuthSettingsWriteScope,
   // Connectors hold credentials every agent here acts with, like the secrets Settings saves.
   [WS_METHODS.connectorsSave]: AuthSettingsWriteScope,
   [WS_METHODS.connectorsRemove]: AuthSettingsWriteScope,

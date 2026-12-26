@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { Employee, TeamMember } from "@t3tools/client-runtime/state/team";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -85,18 +86,20 @@ function startingModel(employee: Employee): ModelSelection | null {
     : { instanceId: named.instanceId, model };
 }
 
-/** Opens the chat that is theirs for good, and starts it for someone who has none yet. */
+/**
+ * Opens the chat that is theirs for good, and starts it for someone who has none yet. Resolves
+ * with that chat, or null when it could not be opened.
+ */
 export function useOpenEmployee() {
   const navigate = useNavigate();
   const openChat = useAtomCommand(teamEnvironment.openChat, { reportFailure: false });
-  const goTo = (environmentId: EnvironmentId, threadId: ThreadId) =>
-    navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
-  return async (member: TeamMember): Promise<boolean> => {
+  const goTo = async (environmentId: EnvironmentId, threadId: ThreadId) => {
+    await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+    return scopeThreadRef(environmentId, threadId);
+  };
+  return async (member: TeamMember): Promise<ScopedThreadRef | null> => {
     const { environmentId, projectId, id: employeeId, chat } = member;
-    if (chat !== null && chat.archivedAt === null) {
-      await goTo(environmentId, chat.id);
-      return true;
-    }
+    if (chat !== null && chat.archivedAt === null) return goTo(environmentId, chat.id);
     const modelSelection = startingModel(member);
     if (modelSelection === null) {
       toastManager.add({
@@ -104,7 +107,7 @@ export function useOpenEmployee() {
         title: m(msg`Could not open the chat with ${{ name: member.name }}`),
         description: m(msg("Connect a provider in Settings > Providers first.")),
       });
-      return false;
+      return null;
     }
     const opened = await openChat({
       environmentId,
@@ -112,9 +115,8 @@ export function useOpenEmployee() {
     });
     if (opened._tag === "Failure") {
       reportTeamFailure(m(msg`Could not open the chat with ${{ name: member.name }}`), opened);
-      return false;
+      return null;
     }
-    await goTo(environmentId, opened.value.threadId);
-    return true;
+    return goTo(environmentId, opened.value.threadId);
   };
 }
