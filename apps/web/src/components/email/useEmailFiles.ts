@@ -1,4 +1,4 @@
-import { emailAttachedFiles, emailFile } from "@t3tools/client-runtime/email";
+import { distinctFileNames, emailAttachedFiles, emailFile } from "@t3tools/client-runtime/email";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -16,6 +16,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { m } from "~/t4/messages";
 
+import { composerFilesHaveSameBytes } from "../chat/composerAttachmentFiles";
 import { toastManager } from "../ui/toast";
 
 type LoadedFile =
@@ -74,23 +75,39 @@ export function useEmailFile({ environmentId, connectorId }: EmailAccount) {
 export function useEmailAsFiles(account: EmailAccount) {
   const loadFile = useEmailFile(account);
   return async (conversation: EmailConversation): Promise<ReadonlyArray<File>> => {
-    const { name, text } = emailFile(conversation, { code: randomUUID().slice(0, 8) });
-    const files = await Promise.all(
+    const loaded = await Promise.all(
       emailAttachedFiles(conversation).map(async ({ messageId, attachment }) => {
-        const loaded = await loadFile(messageId, attachment);
-        if (loaded.file === null) {
+        const { file, ...missing } = await loadFile(messageId, attachment);
+        if ("failure" in missing) {
           toastManager.add({
             type: "warning",
             title: m(msg`${{ name: attachment.name }} is not attached`),
-            description: loaded.failure ?? undefined,
+            description: missing.failure ?? undefined,
           });
         }
-        return loaded.file;
+        return { messageId, file };
       }),
     );
+    const files: Array<{ readonly messageId: EmailMessage["id"]; readonly file: File }> = [];
+    for (const { messageId, file } of loaded) {
+      if (file === null) continue;
+      const isCopy = await Promise.all(
+        files
+          .filter((other) => other.file.name === file.name)
+          .map((other) => composerFilesHaveSameBytes(other.file, file)),
+      );
+      if (!isCopy.includes(true)) files.push({ messageId, file });
+    }
+    const names = distinctFileNames(files.map(({ file }) => file.name));
+    const { name, text } = emailFile(conversation, {
+      code: randomUUID().slice(0, 8),
+      files: files.map(({ messageId }, index) => ({ messageId, name: names[index]! })),
+    });
     return [
       new File([text], name, { type: "message/rfc822" }),
-      ...files.filter((file) => file !== null),
+      ...files.map(({ file }, index) =>
+        file.name === names[index] ? file : new File([file], names[index]!, { type: file.type }),
+      ),
     ];
   };
 }
