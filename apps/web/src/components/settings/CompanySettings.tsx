@@ -475,9 +475,7 @@ function CompanyDetailSettings(props: {
 
       {tab === "operations" ? (
         <div className="flex flex-col gap-6">
-          {canReadChannels ? (
-            <CompanyTeamSection environmentId={primary.environmentId} projectId={primary.id} />
-          ) : null}
+          {canReadChannels ? <CompanyTeamSection entry={entry} /> : null}
           <CompanyRoutinesSection environmentId={primary.environmentId} projectId={primary.id} />
           {canReadChannels ? (
             <CompanySettingsOutbox environmentId={primary.environmentId} projectId={primary.id} />

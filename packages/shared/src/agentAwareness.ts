@@ -29,6 +29,8 @@ export interface SubagentRequestAwareness {
   readonly updatedAt: DateTime.Utc;
   /** A card only the user can answer, rather than an approval. */
   readonly waitsForInput?: boolean;
+  /** T4 keeps it for the user while the agent carries on. */
+  readonly kept?: boolean;
 }
 
 /**
@@ -54,6 +56,10 @@ export function requestOutlivesRun(
   );
 }
 
+/** T4 keeps a decision for the user, for days if need be, while the agent carries on. */
+const isKeptRequest = (request: OrchestrationV2ThreadShell["pendingRuntimeRequest"]) =>
+  request?.kind === "dynamic_tool_call";
+
 /**
  * What a T3 subagent or side chat waits on the user for, keyed so each wait alerts once. The
  * coordinator answers child questions, but not user-only cards. A wait only the user can end
@@ -69,7 +75,7 @@ export function subagentUserWait(
     | "pendingRuntimeRequest"
     | "runningSubagentCount"
   >,
-): { readonly id: string; readonly waitsForInput: boolean } | null {
+): { readonly id: string; readonly waitsForInput: boolean; readonly kept?: boolean } | null {
   const subagent =
     thread.lineage.relationshipToParent === "subagent" && !isProviderNativeSubagentThread(thread);
   if (!subagent && thread.lineage.sideChat !== true) return null;
@@ -82,7 +88,11 @@ export function subagentUserWait(
     // The activity run stays set when a follow-up is queued behind a blocked run.
     (thread.activityRunStatus != null || requestOutlivesRun(thread))
   ) {
-    return { id: request.id, waitsForInput: request.kind === "user_input" };
+    return {
+      id: request.id,
+      waitsForInput: request.kind === "user_input",
+      ...(isKeptRequest(request) ? { kept: true } : {}),
+    };
   }
   // The newest mark wins, ties by task id, so roster order never changes the wait. The mark time
   // is in the id so a re-mark alerts again; undated marks keep their older id.
@@ -213,7 +223,8 @@ function resolveThreadAwarenessPhaseV2(
   if (thread.pendingRuntimeRequest?.kind === "user_input") return "waiting_for_input";
   if (
     thread.pendingRuntimeRequest !== null &&
-    thread.pendingRuntimeRequest.kind !== "auth_refresh"
+    thread.pendingRuntimeRequest.kind !== "auth_refresh" &&
+    !isKeptRequest(thread.pendingRuntimeRequest)
   ) {
     return "waiting_for_approval";
   }
@@ -222,9 +233,11 @@ function resolveThreadAwarenessPhaseV2(
   }
   // The parent can finish its own turn while a delegated child keeps working,
   // so a child's request outranks the parent's run status.
-  if (subagentRequest !== null) {
+  if (subagentRequest !== null && subagentRequest.kept !== true) {
     return subagentRequest.waitsForInput === true ? "waiting_for_input" : "waiting_for_approval";
   }
+  // It takes the place of "finished", so it hides neither later work nor a failure.
+  const kept = isKeptRequest(thread.pendingRuntimeRequest) || subagentRequest?.kept === true;
   switch (thread.activityRunStatus ?? thread.status) {
     case "preparing":
     case "starting":
@@ -236,7 +249,9 @@ function resolveThreadAwarenessPhaseV2(
       return backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) ||
         monitorHoldsWakeCompletion(thread)
         ? "running"
-        : "completed";
+        : kept
+          ? "waiting_for_approval"
+          : "completed";
     case "failed":
       return "failed";
     case "idle":
@@ -244,7 +259,7 @@ function resolveThreadAwarenessPhaseV2(
     case "interrupted":
     case "cancelled":
     case "rolled_back":
-      return null;
+      return kept ? "waiting_for_approval" : null;
   }
 }
 

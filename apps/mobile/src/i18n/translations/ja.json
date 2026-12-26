@@ -2782,6 +2782,7 @@
   "cc49f30722bb861a": "音声文字起こしはお使いの言語のいずれにも対応していません。",
   "48660c6ed5220a17": ["音声文字起こしには、", ["platform"], " 以降を搭載した対応デバイスが必要です。"],
   "71c5c59d780cc21a": "音声文字起こしに失敗しました。",
+  "ce17b93b507738ae": "承認待ち",
   "d5c3087874b4aaba": "回答を送信できませんでした",
   "a39bd5adbd093b60": "要対応",
   "b309ef79a47395cb": "理由を一文で。どの回答を選んでも一緒に送信されます。",
@@ -7176,6 +7177,8 @@
   "6cd19936ba9f9f89": "音声入力を再試行",
   "136e886dfbe5951a": "ボイスレコーダーの準備ができていません。もう一度お試しください。",
   "8aa3e3ac3bbc5255": "環境で文字起こしするには T3 Code を更新してください。",
+  "ea93b19ccc9ec9e2": ["承認待ち · ", ["label"], " · ", ["count"]],
+  "c2b3f29232e02e19": ["承認待ち · ", ["count"]],
   "60fbd9ca94b40a70": [["title"], " の理由"],
   "15cf3d003cde7ed7": [{ "i": 1, "v": "v" }, "には理由が必要です。"],
   "9de4e24c9273b496": "この接続では実行を閲覧できますが、回答はできません。",
@@ -8056,7 +8059,6 @@
   "bac62ec12d456c64": "セッションごとに起動",
   "18865b1ff5d8d40d": "オフの場合、エージェントがツールを初めて使うときに起動します。ファイルを監視するサーバーやポートを開くサーバーではオンにしてください。",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
-  "63f6e4e0e59a71e5": "Decision Queue",
   "b3b64259d6648e1d": "Decline",
   "d887c8607153a979": "This Firefox profile has a primary password. Remove it in Firefox settings, import, then set it again.",
   "867395e2ec901675": "You",
@@ -8078,7 +8080,5 @@
   "e288db9d94f096a6": "Waiting for your approval in Muse",
   "7f19ea158edf682e": "Muse bridge token",
   "56ed97e8245754e9": "Copy your token now. It is shown once.",
-  "e46ec2036b8dd2a4": "the agent",
-  "b7b5e743cb1b9c18": ["Decision Queue · ", ["label"], " · ", ["count"]],
-  "03f4a885957151b3": ["Decision Queue · ", ["count"]]
+  "e46ec2036b8dd2a4": "the agent"
 }

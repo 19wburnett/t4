@@ -48,7 +48,7 @@ export function groupThreadsByAgent<T extends { readonly updatedAt: string }>(
     );
 }
 
-export const BRIDGE_AGENTS = [
+const BRIDGE_AGENTS = [
   { instanceId: "museBot", displayName: "Muse" },
   { instanceId: "grokBot", displayName: "Grok Bot" },
 ] as const;

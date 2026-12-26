@@ -3,7 +3,9 @@ import type {
   CompanyBrainRecordId,
 } from "@t3tools/contracts/companyBrain";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { isEmployeeChatId, TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -13,7 +15,21 @@ import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from
 
 export function createCompanyBrainEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  threadsAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyArray<Pick<OrchestrationV2ThreadShell, "id" | "title" | "archivedAt">>>,
 ) {
+  /** An employee hired, renamed or let go by an agent or on another device shows in the chats. */
+  const teamAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      get(threadsAtom(environmentId))
+        .flatMap(({ id, title, archivedAt }) =>
+          isEmployeeChatId(id) && archivedAt === null ? [`${id} ${title}`] : [],
+        )
+        .sort()
+        .join("\n"),
+    ),
+  );
   // Agents edit records as files too, so listings go stale quickly.
   const collections = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:company-brain:collections",
@@ -24,6 +40,8 @@ export function createCompanyBrainEnvironmentAtoms<R, E>(
     label: "environment-data:company-brain:records",
     tag: WS_METHODS.companyBrainListRecords,
     staleTimeMs: 5_000,
+    refreshTrigger: ({ environmentId, input }) =>
+      input.collection === TEAM_COLLECTION ? teamAtom(environmentId) : undefined,
   });
   const record = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:company-brain:record",

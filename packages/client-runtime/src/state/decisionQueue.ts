@@ -1,20 +1,42 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DecisionItemId } from "@t3tools/contracts/decisionQueue";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import type * as Atom from "effect/reactivity/Atom";
+import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcCommand, createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
 
+/** Whether a chat waits for a decision T4 keeps, rather than for one its own agent asked for. */
+export const waitsForDecision = (
+  thread: Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest">,
+): boolean => thread.pendingRuntimeRequest?.kind === "dynamic_tool_call";
+
 export function createDecisionQueueEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  threadsAtom: (
+    environmentId: EnvironmentId,
+  ) => Atom.Atom<ReadonlyArray<Pick<OrchestrationV2ThreadShell, "pendingRuntimeRequest">>>,
 ) {
+  /** The server sends no decisions by itself, but what a chat waits for changes with them. */
+  const waitingAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      get(threadsAtom(environmentId))
+        .flatMap(({ pendingRuntimeRequest: request }) =>
+          request == null ? [] : [`${request.id} ${DateTime.toEpochMillis(request.createdAt)}`],
+        )
+        .sort()
+        .join(" "),
+    ),
+  );
   const decisions = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:decision-queue:list",
     tag: WS_METHODS.decisionQueueList,
     staleTimeMs: 5_000,
+    refreshTrigger: ({ environmentId }) => waitingAtom(environmentId),
   });
   const policies = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:decision-queue:policies",
@@ -25,7 +47,11 @@ export function createDecisionQueueEnvironmentAtoms<R, E>(
   const refreshDecisions = (
     { environmentId }: { readonly environmentId: EnvironmentId },
     registry: AtomRegistry.AtomRegistry,
-  ) => Effect.sync(() => registry.refresh(decisions({ environmentId, input: {} })));
+  ) =>
+    Effect.sync(() => {
+      registry.refresh(decisions({ environmentId, input: {} }));
+      registry.refresh(decisions({ environmentId, input: { status: "pending" } }));
+    });
 
   const refreshAnswered = (
     target: {

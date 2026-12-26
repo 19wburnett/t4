@@ -1,9 +1,11 @@
 import type { ArtifactId, ArtifactKeepInput } from "@t3tools/contracts/artifacts";
 import * as AgentBridgeHub from "@t3tools/provider-agent-bridge/server/AgentBridgeHub";
+import { CompanyBrainError, type CompanyBrainRecordInput } from "@t3tools/contracts/companyBrain";
 import { DecisionQueueError } from "@t3tools/contracts/decisionQueue";
 import { MuseBridgeError } from "@t3tools/contracts/muse";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { WebsiteAccessRpcError } from "@t3tools/contracts/websiteAccess";
+import { TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -20,11 +22,14 @@ import * as MuseBridge from "../muse/MuseBridge.ts";
 import * as RpcInstrumentation from "../observability/RpcInstrumentation.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
+import * as AgentRequests from "./AgentRequests.ts";
 import * as ArtifactShares from "./artifacts/ArtifactShares.ts";
 import * as ArtifactStore from "./artifacts/ArtifactStore.ts";
 import { makeCompanyMemberFence } from "./companyMemberFence.ts";
 import * as ConnectorGuard from "./connectors/ConnectorGuard.ts";
+import * as MuseReviews from "./MuseReviews.ts";
 import * as PolicyKernelService from "./policy/PolicyKernelService.ts";
+import * as Team from "./team/Team.ts";
 import * as WebsiteAccessService from "./websiteAccess/WebsiteAccessService.ts";
 
 /** Every WebSocket call T4 adds. `ws.ts` leaves these out of upstream's groups. */
@@ -73,6 +78,12 @@ export const T4_WS_RPC_TAGS = [
   WS_METHODS.companyBrainConnect,
   WS_METHODS.companyBrainSync,
   WS_METHODS.companyBrainDisconnect,
+  WS_METHODS.teamHire,
+  WS_METHODS.teamOpenChat,
+  WS_METHODS.teamUpdate,
+  WS_METHODS.teamAddDuty,
+  WS_METHODS.teamSetPaused,
+  WS_METHODS.teamLetGo,
   WS_METHODS.artifactsList,
   WS_METHODS.artifactsGet,
   WS_METHODS.artifactsChanges,
@@ -181,11 +192,31 @@ export const layer = (options: {
       const companyChannels = yield* CompanyChannels.CompanyChannels;
       const connectors = yield* Connectors.Connectors;
       const connectorGuard = yield* ConnectorGuard.ConnectorGuard;
+      const museReviews = yield* MuseReviews.MuseReviews;
+      const agentRequests = yield* AgentRequests.AgentRequests;
       const policyKernel = yield* PolicyKernelService.PolicyKernelService;
       const websiteAccess = yield* WebsiteAccessService.WebsiteAccessService;
       const museBridge = yield* MuseBridge.MuseBridge;
       const companyBrain = yield* CompanyBrain.CompanyBrain;
       const companyBrainSource = yield* CompanyBrainSource.CompanyBrainSource;
+      const team = yield* Team.Team;
+      /** Employees work as the owner, as routines do. */
+      const manageTeam = <A, E, R>(change: Effect.Effect<A, E, R>) =>
+        member.assertNotFenced("manage the team").pipe(Effect.andThen(change));
+      /** Someone whose file alone was deleted would keep working, with nobody on the team. */
+      const deleteEmployee = ({ projectId, recordId }: CompanyBrainRecordInput) =>
+        manageTeam(team.letGo({ projectId, employeeId: recordId })).pipe(
+          Effect.catchTags({
+            TeamError: ({ reason, message }) =>
+              Effect.fail(
+                new CompanyBrainError({
+                  reason: reason === "unknown_employee" ? "unknown_record" : "storage",
+                  message,
+                }),
+              ),
+          }),
+          Effect.as(true),
+        );
       return T4WsRpcGroup.of({
         [WS_METHODS.browserCredentialsList]: () => browserCredentials.list,
         [WS_METHODS.browserCredentialsImport]: (input) => browserCredentials.import(input),
@@ -252,9 +283,15 @@ export const layer = (options: {
           companyBrain.listCollections(projectId),
         [WS_METHODS.companyBrainListRecords]: (input) => companyBrain.listRecords(input),
         [WS_METHODS.companyBrainReadRecord]: (input) => companyBrain.readRecord(input),
-        [WS_METHODS.companyBrainSaveRecord]: (input) => companyBrain.saveRecord(input),
+        [WS_METHODS.companyBrainSaveRecord]: (input) =>
+          input.collection === TEAM_COLLECTION
+            ? manageTeam(companyBrain.saveRecord(input))
+            : companyBrain.saveRecord(input),
         [WS_METHODS.companyBrainDeleteRecord]: (input) =>
-          companyBrain.deleteRecord(input).pipe(Effect.map((deleted) => ({ deleted }))),
+          (input.collection === TEAM_COLLECTION
+            ? deleteEmployee(input)
+            : companyBrain.deleteRecord(input)
+          ).pipe(Effect.map((deleted) => ({ deleted }))),
         [WS_METHODS.companyBrainSaveCollection]: (input) => companyBrain.saveCollection(input),
         [WS_METHODS.companyBrainSourceStatus]: ({ projectId }) =>
           companyBrainSource.status(projectId),
@@ -262,6 +299,13 @@ export const layer = (options: {
         [WS_METHODS.companyBrainSync]: ({ projectId }) => companyBrainSource.sync(projectId),
         [WS_METHODS.companyBrainDisconnect]: ({ projectId }) =>
           companyBrainSource.disconnect(projectId),
+        [WS_METHODS.teamHire]: (input) => manageTeam(team.hire(input)),
+        [WS_METHODS.teamOpenChat]: (input) => manageTeam(team.openChat(input)),
+        [WS_METHODS.teamUpdate]: (input) => manageTeam(team.update(input)),
+        [WS_METHODS.teamAddDuty]: (input) => manageTeam(team.addDuty(input).pipe(Effect.as({}))),
+        [WS_METHODS.teamSetPaused]: (input) =>
+          manageTeam(team.setPaused(input).pipe(Effect.as({}))),
+        [WS_METHODS.teamLetGo]: (input) => manageTeam(team.letGo(input).pipe(Effect.as({}))),
         [WS_METHODS.artifactsList]: (input) => artifacts.list(input),
         [WS_METHODS.artifactsGet]: ({ artifactId }) => artifacts.get(artifactId),
         [WS_METHODS.artifactsChanges]: () => artifacts.changes,
@@ -295,7 +339,13 @@ export const layer = (options: {
         [WS_METHODS.decisionQueueResolve]: (input) =>
           policyKernel.resolveDecision({ ...input, decidedBy: "owner" }).pipe(
             Effect.mapError(toDecisionQueueError),
-            Effect.flatMap(connectorGuard.settle),
+            Effect.flatMap((decision) =>
+              ConnectorGuard.holdsCall(decision)
+                ? connectorGuard.settle(decision)
+                : MuseReviews.holdsAnswer(decision)
+                  ? museReviews.settle(decision)
+                  : agentRequests.settle(decision),
+            ),
             Effect.map(ConnectorGuard.shownToOwner),
             // Closing the app right after approving must not leave the request approved and not done.
             Effect.uninterruptible,
@@ -351,6 +401,9 @@ export const shared = Effect.gen(function* () {
     | MuseBridge.MuseBridge
     | CompanyBrain.CompanyBrain
     | CompanyBrainSource.CompanyBrainSource
+    | Team.Team
+    | MuseReviews.MuseReviews
+    | AgentRequests.AgentRequests
   >();
   const bridge = yield* Effect.serviceOption(AgentBridgeHub.AgentBridgeHub);
   return {
@@ -368,6 +421,9 @@ export const shared = Effect.gen(function* () {
         MuseBridge.MuseBridge,
         CompanyBrain.CompanyBrain,
         CompanyBrainSource.CompanyBrainSource,
+        Team.Team,
+        MuseReviews.MuseReviews,
+        AgentRequests.AgentRequests,
       )(services),
     ),
   };

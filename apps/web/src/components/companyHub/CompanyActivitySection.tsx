@@ -1,6 +1,7 @@
 import { RelativeTime } from "~/components/RelativeTime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { employeeFromRecord } from "@t3tools/client-runtime/state/team";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
@@ -27,7 +28,6 @@ import {
 } from "./companyPeople.logic";
 import { machineOwners } from "./companyMachines.logic";
 import { TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
-import { employeeFromRecord } from "./companyTeam.logic";
 import { useCompanyMachines, useCompanyRecords } from "./useCompanyRecords";
 
 const OWNER_LABEL = msg("Owner");
@@ -52,7 +52,7 @@ export function CompanyActivitySection(props: {
   const memberRecords = useCompanyRecords(props.environmentId, props.projectId, MEMBERS_COLLECTION);
   const employeeRecords = useCompanyRecords(props.environmentId, props.projectId, TEAM_COLLECTION);
   const members = memberRecords.map(memberFromRecord);
-  const employees = employeeRecords.map(employeeFromRecord);
+  const employees = employeeRecords.map((record) => employeeFromRecord(props, record));
   const machines = useCompanyMachines(props.environmentId, props.projectId);
   const credit = { members, machineOwners: machineOwners(machines) };
   const machineNames = new Map<string, string>(
@@ -76,7 +76,7 @@ export function CompanyActivitySection(props: {
 
   const openActor = (actor: ActivityActor) => {
     if (actor.kind === "employee") {
-      setEmployeeKey(actor.employee.recordId);
+      setEmployeeKey(actor.employee.id);
       setView("employee");
     } else {
       setPersonKey(actor.kind === "owner" ? OWNER_KEY : actor.member.recordId);
@@ -85,7 +85,7 @@ export function CompanyActivitySection(props: {
   };
 
   const selectedEmployee =
-    employees.find((employee) => employee.recordId === employeeKey) ?? employees[0] ?? null;
+    employees.find((employee) => employee.id === employeeKey) ?? employees[0] ?? null;
 
   return (
     <section aria-labelledby="company-hub-activity" className="flex flex-col gap-3">
@@ -148,16 +148,16 @@ export function CompanyActivitySection(props: {
           <>
             <Picker
               label={gt`AI employee`}
-              value={selectedEmployee.recordId}
+              value={selectedEmployee.id}
               items={employees.map((employee) => ({
-                value: employee.recordId,
+                value: employee.id,
                 label: employee.name,
               }))}
               onChange={setEmployeeKey}
             />
             <ThreadList
               machine={machineOf}
-              threads={employeeThreads(shells, selectedEmployee.recordId)}
+              threads={employeeThreads(shells, selectedEmployee.id)}
               starter={(thread) => threadStarterName(thread, credit, ownerLabel)}
               empty={gt`Nobody has asked ${{ name: selectedEmployee.name }} for work yet.`}
             />

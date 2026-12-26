@@ -10,6 +10,7 @@ import {
   isListedThreadLineage,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -18,6 +19,7 @@ import * as Option from "effect/Option";
 import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import { managesTeam } from "../../callersWork.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as CompanyTeam from "../../../companyBrain/CompanyTeam.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -213,6 +215,17 @@ export const layer = McpToolAccess.toLayer(CompanyBrainToolkit, {
     Effect.gen(function* () {
       const { caller, projectId } = yield* companyProject(requested);
       const brain = yield* CompanyBrain.CompanyBrain;
+      // What it says is what someone does as the owner.
+      if (
+        input.collection === TEAM_COLLECTION &&
+        (yield* managesTeam(caller, "change an AI employee")).length > 0
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message:
+            "Only the owner changes who is on the team and what their job is. Change what you remember yourself with t4_memory.",
+        });
+      }
       const record = yield* brain.saveRecord({
         projectId,
         author: yield* callerLabel(caller),

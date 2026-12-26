@@ -11,10 +11,15 @@ import * as Layer from "effect/Layer";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
+import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
+import * as AgentRequests from "../../../t4/AgentRequests.ts";
+import * as ConnectorGuard from "../../../t4/connectors/ConnectorGuard.ts";
 import * as DecisionQueueStore from "../../../t4/policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "../../../t4/policy/PolicyKernelService.ts";
+import * as ThreadNotices from "../../../t4/ThreadNotices.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
@@ -33,6 +38,7 @@ const makeThreadShell = (id: ThreadId, projectId: ProjectId): OrchestrationV2Thr
     id,
     projectId,
     title: "Test Thread",
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id },
     deletedAt: null,
     archivedAt: null,
     activeRunId: RunId.make(`run-${id}`),
@@ -92,34 +98,69 @@ const parseToolJson = (result: McpSchema.CallToolResult): unknown => {
   return JSON.parse(first.text) as unknown;
 };
 
-const makeTestLayer = () => {
+const makeTestLayer = (chat: Array<string> = []) => {
   const kernelLayer = PolicyKernelService.layer.pipe(
     Layer.provide(DecisionQueueStore.layer),
     Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
-  const supportLayer = Layer.mergeAll(
-    kernelLayer,
-    ToolFailures.layer,
-    Layer.succeed(
-      ThreadManagement.ThreadManagementService,
-      ThreadManagement.ThreadManagementService.of({
-        getThreadShell: (id: ThreadId) => Effect.succeed(threadShells.get(id) ?? null),
-      } as unknown as ThreadManagement.ThreadManagementService["Service"]),
-    ),
-    Layer.succeed(
-      ProviderInstanceRegistry.ProviderInstanceRegistry,
-      ProviderInstanceRegistry.ProviderInstanceRegistry.of({
-        listInstances: Effect.succeed([
-          {
-            instanceId: providerInstanceId,
-            displayName: "Claude Agent",
-          },
-        ] as unknown as Effect.Success<
-          ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]["listInstances"]
-        >),
-      } as unknown as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]),
+  const supportLayer = AgentRequests.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        kernelLayer,
+        ToolFailures.layer,
+        Layer.succeed(
+          ConnectorGuard.ConnectorGuard,
+          ConnectorGuard.ConnectorGuard.of(
+            {} as unknown as ConnectorGuard.ConnectorGuard["Service"],
+          ),
+        ),
+        Layer.succeed(
+          ProjectService.ProjectService,
+          ProjectService.ProjectService.of({
+            getShell: () => Effect.succeedNone,
+          } as unknown as ProjectService.ProjectService["Service"]),
+        ),
+        Layer.succeed(
+          CompanyBrain.CompanyBrain,
+          CompanyBrain.CompanyBrain.of({} as unknown as CompanyBrain.CompanyBrain["Service"]),
+        ),
+        Layer.succeed(ThreadNotices.ThreadNotices, {
+          isAsking: () => Effect.succeed(false),
+          post: ({ message, action }) =>
+            Effect.sync(
+              () => void chat.push(`${action === undefined ? "says" : "asks"}: ${message}`),
+            ),
+        }),
+        Layer.succeed(
+          ThreadManagement.ThreadManagementService,
+          ThreadManagement.ThreadManagementService.of({
+            getThreadShell: (id: ThreadId) => Effect.succeed(threadShells.get(id) ?? null),
+            getThreadRecords: () => Effect.succeed({ thread: {}, runs: [], messages: [] } as never),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                if (command.type === "message.dispatch")
+                  chat.push(`${command.createdBy}: ${command.text}`);
+              }).pipe(Effect.as({ sequence: 1 } as never)),
+          } satisfies Partial<
+            ThreadManagement.ThreadManagementService["Service"]
+          > as unknown as ThreadManagement.ThreadManagementService["Service"]),
+        ),
+        Layer.succeed(
+          ProviderInstanceRegistry.ProviderInstanceRegistry,
+          ProviderInstanceRegistry.ProviderInstanceRegistry.of({
+            listInstances: Effect.succeed([
+              {
+                instanceId: providerInstanceId,
+                displayName: "Claude Agent",
+              },
+            ] as unknown as Effect.Success<
+              ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]["listInstances"]
+            >),
+          } as unknown as ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]),
+        ),
+      ),
     ),
   );
 
@@ -131,8 +172,9 @@ const makeTestLayer = () => {
 
 it.effect(
   "exposes t4_policy_check, t4_decision_request, and t4_decision_status with privacy redaction and caller isolation",
-  () =>
-    Effect.gen(function* () {
+  () => {
+    const chat: Array<string> = [];
+    return Effect.gen(function* () {
       const mcp = yield* McpServer.McpServer;
       const kernel = yield* PolicyKernelService.PolicyKernelService;
 
@@ -218,12 +260,20 @@ it.effect(
       expect(statusOtherThread.isError).toBe(true);
 
       // 5. After owner approval, threadA sees approved status and released privateContent.
-      yield* kernel.resolveDecision({
+      expect(chat).toEqual(["asks: Send founder concession reply? Approve or decline it in T4."]);
+      const approved = yield* kernel.resolveDecision({
         decisionId: DecisionItemId.make(requested.id),
         resolution: "approved",
         decidedBy: "owner",
+        decisionNote: "Two months, not three.",
         expectedPayloadHash: requested.payloadHash,
       });
+      yield* (yield* AgentRequests.AgentRequests).settle(approved);
+      // The card closes, and the agent hears it as a message from the owner.
+      expect(chat.slice(1)).toEqual([
+        "says: Approved: Send founder concession reply",
+        "user: Approved: Send founder concession reply\n\nReply to enterprise customer\n\nTwo months, not three.",
+      ]);
 
       const statusApprovedRes = yield* callAs(makeScope(threadA), "t4_decision_status", {
         decisionId: requested.id,
@@ -264,5 +314,6 @@ it.effect(
       expect(extStatus.status).toBe("quarantined");
       expect(extStatus.privateContent).toBeUndefined();
       expect("privateContent" in extStatus).toBe(false);
-    }).pipe(Effect.provide(makeTestLayer())),
+    }).pipe(Effect.provide(makeTestLayer(chat)));
+  },
 );

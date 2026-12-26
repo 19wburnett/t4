@@ -57,6 +57,7 @@ import {
   Volume2Icon,
   VolumeOffIcon,
   WorkflowIcon,
+  IdCardIcon,
 } from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -683,6 +684,8 @@ function surfaceTitle(
       return resolve(msg("Diff"));
     case "design":
       return resolve(msg("Artifacts"));
+    case "employee":
+      return resolve(msg("Employee"));
     case "files":
       return resolve(msg("Files"));
     case "file":
@@ -783,6 +786,8 @@ function SurfaceIcon({
       return <Files className="size-3 shrink-0" />;
     case "design":
       return <Layers className="size-3 shrink-0" />;
+    case "employee":
+      return <IdCardIcon className="size-3 shrink-0" />;
     case "file":
       return (
         <PierreEntryIcon

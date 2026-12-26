@@ -10,7 +10,7 @@ import {
   companyMemberIdFromSubject,
 } from "@t3tools/contracts/auth";
 
-import { textField } from "./companyTeam.logic";
+import { textField } from "./companyBrain.logic";
 
 /**
  * The other T4 servers this company works on. The company's own machine is always one; these

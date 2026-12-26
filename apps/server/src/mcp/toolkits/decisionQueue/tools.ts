@@ -15,8 +15,12 @@ import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
+import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
+import * as AgentRequests from "../../../t4/AgentRequests.ts";
+import * as ConnectorGuard from "../../../t4/connectors/ConnectorGuard.ts";
 import * as PolicyKernelService from "../../../t4/policy/PolicyKernelService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -27,7 +31,11 @@ const shared = {
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
     ProviderInstanceRegistry.ProviderInstanceRegistry,
+    CompanyBrain.CompanyBrain,
+    ProjectService.ProjectService,
     PolicyKernelService.PolicyKernelService,
+    AgentRequests.AgentRequests,
+    ConnectorGuard.ConnectorGuard,
   ],
 };
 
@@ -48,7 +56,7 @@ const PolicyCheckTool = Tool.make("t4_policy_check", {
 const DecisionRequestTool = Tool.make("t4_decision_request", {
   ...shared,
   description:
-    "Submit a durable decision request to the owner's Decision Queue with a payload preview.",
+    "Ask the owner to approve something you will then do yourself. Not for t3_connector_call, such as an email: T4 asks about those by itself. They get a card in this chat. End your turn; their answer arrives as a message.",
   parameters: Schema.Struct({
     kind: DecisionKind,
     companyId: Schema.optional(TrimmedNonEmptyString),
@@ -71,6 +79,12 @@ const DecisionRequestTool = Tool.make("t4_decision_request", {
   }),
 }).annotate(Tool.Destructive, false);
 
+/** With what to do about one that waits. Agents look a request up and then stop there. */
+const OwnDecision = Schema.Struct({
+  ...DecisionItem.fields,
+  next: Schema.optional(Schema.String),
+});
+
 const DecisionStatusTool = Tool.make("t4_decision_status", {
   ...shared,
   description:
@@ -79,11 +93,23 @@ const DecisionStatusTool = Tool.make("t4_decision_status", {
     decisionId: DecisionItemId,
     actorAgent: Schema.optional(TrimmedNonEmptyString),
   }),
-  success: DecisionItem,
+  success: OwnDecision,
+}).annotate(Tool.Destructive, false);
+
+const DecisionSettleTool = Tool.make("t4_decision_settle", {
+  ...shared,
+  description:
+    "Settle a request of yours that waits for the user. ask_here: they say to go ahead, so let them approve it in this chat. withdraw: take it back, as when another one replaces it.",
+  parameters: Schema.Struct({
+    decisionId: DecisionItemId,
+    how: Schema.Literals(["ask_here", "withdraw"]),
+  }),
+  success: OwnDecision,
 }).annotate(Tool.Destructive, false);
 
 export const DecisionQueueToolkit = Toolkit.make(
   PolicyCheckTool,
   DecisionRequestTool,
   DecisionStatusTool,
+  DecisionSettleTool,
 );

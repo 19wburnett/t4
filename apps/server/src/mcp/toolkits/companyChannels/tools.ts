@@ -13,8 +13,10 @@ import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
+import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as CompanyChannels from "../../../companyChannels/CompanyChannels.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -25,6 +27,8 @@ const shared = {
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
     ProviderInstanceRegistry.ProviderInstanceRegistry,
+    CompanyBrain.CompanyBrain,
+    ProjectService.ProjectService,
     CompanyChannels.CompanyChannels,
   ],
 };

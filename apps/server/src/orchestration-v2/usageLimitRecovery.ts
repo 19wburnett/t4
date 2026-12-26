@@ -18,7 +18,9 @@ export function limitRecoveryCommand(
     !thread.usageLimitResetAt ||
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
-    thread.pendingRuntimeRequest !== null
+    // T4: a decision kept for the owner does not hold up the agent.
+    (thread.pendingRuntimeRequest !== null &&
+      thread.pendingRuntimeRequest.kind !== "dynamic_tool_call")
   )
     return null;
   const resetMs = Date.parse(thread.usageLimitResetAt);

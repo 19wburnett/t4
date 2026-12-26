@@ -8,6 +8,7 @@ import {
   type CompanyBrainRecordId,
   type CompanyBrainRecordSummary,
 } from "@t3tools/contracts/companyBrain";
+import { TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import { useAtomValue } from "@effect/atom-react";
 import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -500,7 +501,11 @@ function RecordEditor(
   const remove = async () => {
     if (props.record === null) return;
     const confirmed = await ensureLocalApi().dialogs.confirm(
-      `${m(msg`Delete ${{ title: props.record.title }}?`)}\n${m(msg`Its file ${{ path: props.record.path }} is deleted.`)}`,
+      props.collection.id === TEAM_COLLECTION
+        ? m(
+            msg`Let ${{ name: props.record.title }} go? Their duties end and what they remember is deleted. The chat stays in the archive.`,
+          )
+        : `${m(msg`Delete ${{ title: props.record.title }}?`)}\n${m(msg`Its file ${{ path: props.record.path }} is deleted.`)}`,
       { variant: "destructive" },
     );
     if (!confirmed) return;

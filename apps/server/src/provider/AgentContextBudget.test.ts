@@ -113,9 +113,11 @@ import { AgentBridgeHub } from "@t3tools/provider-agent-bridge/server/AgentBridg
 import { CompanyBrain } from "../companyBrain/CompanyBrain.ts";
 import { CompanyChannels } from "../companyChannels/CompanyChannels.ts";
 import { Connectors } from "../connectors/Connectors.ts";
+import { AgentRequests } from "../t4/AgentRequests.ts";
 import { ArtifactStore } from "../t4/artifacts/ArtifactStore.ts";
 import { ConnectorGuard } from "../t4/connectors/ConnectorGuard.ts";
 import { PolicyKernelService } from "../t4/policy/PolicyKernelService.ts";
+import { Team } from "../t4/team/Team.ts";
 import { ThreadNotices } from "../t4/ThreadNotices.ts";
 import { WebsiteAccessService } from "../t4/websiteAccess/WebsiteAccessService.ts";
 import { BrowserCredentials } from "../browserCredentials/BrowserCredentials.ts";
@@ -326,12 +328,14 @@ const layerPeersAndHandoff = Layer.mergeAll(
 const layerT4Services = Layer.mergeAll(
   Layer.mock(AgentBridgeHub)({}),
   Layer.mock(ArtifactStore)({}),
+  Layer.mock(AgentRequests)({}),
   Layer.mock(BrowserCredentials)({}),
   Layer.mock(CompanyBrain)({}),
   Layer.mock(CompanyChannels)({}),
   Layer.mock(ConnectorGuard)({}),
   Layer.mock(Connectors)({}),
   Layer.mock(PolicyKernelService)({}),
+  Layer.mock(Team)({}),
   Layer.mock(ThreadNotices)({}),
   Layer.mock(WebsiteAccessService)({}),
   Layer.mock(WorkspaceFileSystem)({}),
@@ -373,7 +377,7 @@ const codexAdditionalContext = () =>
 it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
   // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
   it.effect(
-    "only t3_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
+    "only t3_background_wait, request_secret, send_to_user, and t4_memory ask Claude Code to load them up front",
     () =>
       Effect.gen(function* () {
         const mcp = yield* McpServer.McpServer;
@@ -384,6 +388,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["t3_background_wait", { "anthropic/alwaysLoad": true }],
           ["request_secret", { "anthropic/alwaysLoad": true }],
           ["send_to_user", { "anthropic/alwaysLoad": true }],
+          ["t4_memory", { "anthropic/alwaysLoad": true }],
         ]);
       }),
   );

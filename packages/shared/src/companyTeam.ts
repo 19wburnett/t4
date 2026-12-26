@@ -1,40 +1,203 @@
 /** Each AI employee (bot) is a record in this brain collection, `company/agents/`. */
 export const TEAM_COLLECTION = "agents";
 
-const EMPLOYEE_PROVIDERS = ["muse", "grok", "claude", "codex"] as const;
+const CHAT_ID_PREFIX = "employee:";
 
-export type EmployeeProvider = (typeof EMPLOYEE_PROVIDERS)[number];
+/**
+ * The one chat an employee keeps for good. Its id says whose it is, so every client and the server
+ * find it without asking. A chat someone deleted is replaced by the next `generation`.
+ */
+export const employeeChatId = (projectId: string, employeeId: string, generation = 1): string =>
+  [
+    `${CHAT_ID_PREFIX}${encodeURIComponent(projectId)}`,
+    encodeURIComponent(employeeId),
+    ...(generation === 1 ? [] : [String(generation)]),
+  ].join(":");
 
-export const EMPLOYEE_PROVIDER_LABELS: Record<EmployeeProvider, string> = {
-  muse: "Muse",
-  grok: "Grok Bot",
-  claude: "Claude",
-  codex: "Codex",
-};
+export const isEmployeeChatId = (threadId: string): boolean => threadId.startsWith(CHAT_ID_PREFIX);
 
-/** A record without a known provider still works; Muse is the general work agent. */
-export function employeeProviderOf(fields: Readonly<Record<string, unknown>>): EmployeeProvider {
-  const value = fields.provider;
-  const named = typeof value === "string" ? value.trim().toLowerCase() : "";
-  return EMPLOYEE_PROVIDERS.find((provider) => provider === named) ?? "muse";
+/** Where the policy rules for one employee live, next to those of its project and company. */
+export const employeePolicyPlace = (projectId: string, employeeId: string): string =>
+  employeeChatId(projectId, employeeId);
+
+/** Providers a hand-written record may call by name. Any other value is a provider's instance id. */
+const NAMED_PROVIDERS = {
+  muse: { label: "Muse", instanceId: "museBot" },
+  grok: { label: "Grok Bot", instanceId: "grokBot" },
+  claude: { label: "Claude", driverKind: "claudeAgent" },
+  codex: { label: "Codex", driverKind: "codex" },
+} as const;
+
+export interface EmployeeProvider {
+  /** What the record says. */
+  readonly name: string;
+  readonly label: string;
+  /** Exactly one of these is set. */
+  readonly instanceId?: string;
+  readonly driverKind?: string;
+  readonly model?: string;
 }
 
-/** The thread opens with the employee's role, then the work; the brain is read from the project. */
-export function buildEmployeePrompt(
-  employee: { readonly name: string; readonly role: string },
-  instructions: string,
-  task: string,
-): string {
-  const role =
-    employee.name === employee.role
-      ? `You are our ${employee.role}.`
-      : `You are ${employee.name}, our ${employee.role}.`;
-  return [
-    role,
-    instructions.trim(),
-    task.trim(),
-    "Read company/BRAIN.md and the records in company/ before you start, and save what you learn with t3_brain_save. Ask me before sending or publishing anything. Message a teammate with t3_bot_message when their role fits the work better.",
-  ]
-    .filter((part) => part !== "")
-    .join("\n\n");
+const textField = (fields: Readonly<Record<string, unknown>>, key: string): string => {
+  const value = fields[key];
+  return typeof value === "string" ? value.trim() : "";
+};
+
+/** The provider an employee's record names. Null leaves the choice to the company's default. */
+export function employeeProviderOf(
+  fields: Readonly<Record<string, unknown>>,
+): EmployeeProvider | null {
+  const name = textField(fields, "provider");
+  if (name === "") return null;
+  const model = textField(fields, "model");
+  const chosen = model === "" ? {} : { model };
+  const key = name.toLowerCase();
+  return Object.hasOwn(NAMED_PROVIDERS, key)
+    ? { name, ...NAMED_PROVIDERS[key as keyof typeof NAMED_PROVIDERS], ...chosen }
+    : { name, label: name, instanceId: name, ...chosen };
+}
+
+export const employeeRoleOf = (record: {
+  readonly title: string;
+  readonly fields: Readonly<Record<string, unknown>>;
+}): string => textField(record.fields, "role") || record.title;
+
+/** The employee someone means by a name or an id. People and agents write names with capitals. */
+export function findEmployee<T extends { readonly id: string; readonly title: string }>(
+  records: ReadonlyArray<T>,
+  called: string,
+): T | undefined {
+  const name = called.toLowerCase();
+  return (
+    records.find(({ id }) => id === called) ??
+    records.find(({ id, title }) => id.toLowerCase() === name || title.toLowerCase() === name)
+  );
+}
+
+/** In a record while its employee is paused: the ids of the duties to start again afterwards. */
+export const PAUSED_FIELD = "paused";
+
+/** Null while they work. A paused employee may have had no duty running. */
+export function pausedDuties(
+  fields: Readonly<Record<string, unknown>>,
+): ReadonlyArray<string> | null {
+  const value = fields[PAUSED_FIELD];
+  if (value === undefined || value === null || value === false) return null;
+  return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+}
+
+const JOB_HEADING = "# Instructions";
+const MEMORY_HEADING = "## Memory";
+const LOG_HEADING = "## Log";
+
+const isHeading = (line: string, heading: string) =>
+  line.trim().toLowerCase() === heading.toLowerCase();
+
+/** The lines under `heading`, up to the next heading of its level or above. */
+function sectionOf(lines: ReadonlyArray<string>, heading: string) {
+  const start = lines.findIndex((line) => isHeading(line, heading));
+  if (start === -1) return null;
+  const next = lines.findIndex((line, index) => index > start && /^##?\s/.test(line));
+  return { start, end: next === -1 ? lines.length : next };
+}
+
+export interface EmployeeFile {
+  /** What the owner asked of them. */
+  readonly job: string;
+  /** What they wrote down themselves, one line each. */
+  readonly memory: ReadonlyArray<string>;
+}
+
+/** An employee's record holds their job, their memory and their log, so one file is all of them. */
+export function readEmployeeFile(body: string): EmployeeFile {
+  const lines = body.split("\n");
+  const memory = sectionOf(lines, MEMORY_HEADING);
+  const log = sectionOf(lines, LOG_HEADING);
+  const job = lines
+    .filter(
+      (line, index) =>
+        ![memory, log].some(
+          (section) => section !== null && index >= section.start && index < section.end,
+        ) && !isHeading(line, JOB_HEADING),
+    )
+    .join("\n")
+    .trim();
+  return {
+    job,
+    memory:
+      memory === null
+        ? []
+        : lines.slice(memory.start + 1, memory.end).flatMap((line) => {
+            const text = line.replace(/^\s*[-*]\s+/, "").trim();
+            return text === "" ? [] : [text];
+          }),
+  };
+}
+
+/** Changes the job or the memory and leaves the log as it was. */
+export function writeEmployeeFile(body: string, change: Partial<EmployeeFile>): string {
+  const lines = body.split("\n");
+  const log = sectionOf(lines, LOG_HEADING);
+  const { job, memory } = { ...readEmployeeFile(body), ...change };
+  return `${[
+    `${JOB_HEADING}\n\n${job.trim()}`,
+    ...(memory.length === 0
+      ? []
+      : [`${MEMORY_HEADING}\n\n${memory.map((line) => `- ${line}`).join("\n")}`]),
+    ...(log === null ? [] : [lines.slice(log.start, log.end).join("\n").trim()]),
+  ].join("\n\n")}\n`;
+}
+
+const MEMORY_LINE_MAX_CHARS = 400;
+/** They read all of it every time they start, so it stays a page. */
+export const MEMORY_MAX_CHARS = 5_000;
+
+export type MemoryChange =
+  | { readonly _tag: "changed"; readonly memory: ReadonlyArray<string> }
+  | { readonly _tag: "refused"; readonly reason: string };
+
+export function changeMemory(
+  memory: ReadonlyArray<string>,
+  change: {
+    readonly remember?: ReadonlyArray<string> | undefined;
+    readonly forget?: ReadonlyArray<string> | undefined;
+  },
+): MemoryChange {
+  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  const same = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+  let next = [...memory];
+  for (const wanted of (change.forget ?? []).map(oneLine)) {
+    const exact = next.filter((line) => same(line, wanted));
+    const found =
+      exact.length > 0
+        ? exact
+        : next.filter((line) => line.toLowerCase().includes(wanted.toLowerCase()));
+    if (found.length !== 1 && exact.length === 0) {
+      return {
+        _tag: "refused",
+        reason:
+          found.length === 0
+            ? `Nothing in memory says "${wanted}".`
+            : `${found.length} lines contain "${wanted}". Give the whole line to forget.`,
+      };
+    }
+    next = next.filter((line) => !found.includes(line));
+  }
+  for (const line of (change.remember ?? []).map((text) => oneLine(text.replace(/^[-*]\s+/, "")))) {
+    if (line === "" || next.some((known) => same(known, line))) continue;
+    if (line.length > MEMORY_LINE_MAX_CHARS) {
+      return {
+        _tag: "refused",
+        reason: `Keep each line under ${MEMORY_LINE_MAX_CHARS} characters, one fact per line.`,
+      };
+    }
+    next.push(line);
+  }
+  if (next.join("\n").length > MEMORY_MAX_CHARS) {
+    return {
+      _tag: "refused",
+      reason: `Memory is full (${MEMORY_MAX_CHARS} characters). Forget what no longer matters or join lines that belong together, in the same call.`,
+    };
+  }
+  return { _tag: "changed", memory: next };
 }

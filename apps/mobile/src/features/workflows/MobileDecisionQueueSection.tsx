@@ -89,8 +89,8 @@ function EnvironmentDecisionQueueList(props: {
     <View className="gap-2">
       <Text className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {props.label
-          ? gt`Decision Queue · ${{ label: props.label }} · ${{ count: pending.length }}`
-          : gt`Decision Queue · ${{ count: pending.length }}`}
+          ? gt`Waiting for your OK · ${{ label: props.label }} · ${{ count: pending.length }}`
+          : gt`Waiting for your OK · ${{ count: pending.length }}`}
       </Text>
       {pending.map((item) => {
         const isBusy = busyId === item.id;
@@ -106,8 +106,8 @@ function EnvironmentDecisionQueueList(props: {
               </Text>
             ) : null}
             {item.privateContent ? (
-              <Text className="text-xs text-muted-foreground" numberOfLines={4}>
-                {item.privateContent}
+              <Text className="text-xs text-muted-foreground">
+                {approvalPlainText(item.privateContent)}
               </Text>
             ) : null}
             <View className="flex-row gap-2 pt-1">

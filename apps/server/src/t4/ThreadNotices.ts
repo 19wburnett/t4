@@ -1,4 +1,4 @@
-import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, RuntimeRequestId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { T4NoticeAction } from "@t3tools/contracts/t4Notice";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -19,6 +19,10 @@ export interface ThreadNotice {
   readonly title: string;
   readonly message: string;
   readonly level: "info" | "warning" | "error";
+  /**
+   * While it asks for a decision, the chat counts as waiting for an approval in every list and for
+   * phone notifications. Posting the notice again without one ends that.
+   */
   readonly action?: T4NoticeAction;
 }
 
@@ -28,8 +32,12 @@ export class ThreadNotices extends Context.Service<
   {
     /** Best effort: a notice that cannot be shown never fails what it is about. */
     readonly post: (notice: ThreadNotice) => Effect.Effect<void>;
+    /** Whether the chat still counts as waiting for the decision this notice asks for. */
+    readonly isAsking: (threadId: ThreadId, key: string) => Effect.Effect<boolean>;
   }
 >()("t3/t4/ThreadNotices") {}
+
+const signalOf = (key: string) => `t4:${key}`;
 
 const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -46,20 +54,42 @@ const make = Effect.gen(function* () {
       );
       if (run === undefined) return;
       const now = yield* DateTime.now;
-      const signal = `t4:${key}`;
+      const signal = signalOf(key);
+      const requestId = RuntimeRequestId.make(signal);
+      const asks = action?._tag === "decide";
+      const { runtimeRequests } = yield* projections.getThreadRecords(
+        threadId,
+        ["runtimeRequests"],
+        { runtimeRequestStatuses: ["pending"], keptRequestsOnly: true },
+      );
+      const asked = runtimeRequests.find(({ id }) => id === requestId);
+      // Lists name one request per chat. When another one ends, that one is written again, or every
+      // device would go on counting the one that ended.
+      const left =
+        asks || asked === undefined
+          ? undefined
+          : runtimeRequests
+              .filter(({ id }) => id !== requestId)
+              .toSorted(
+                (one, other) =>
+                  DateTime.toEpochMillis(other.createdAt) - DateTime.toEpochMillis(one.createdAt),
+              )[0];
       const commandId = CommandId.make(
         `command:t4-notice:${run.id}:${key}:${DateTime.toEpochMillis(now)}`,
       );
+      const base = {
+        threadId,
+        runId: run.id,
+        ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+      };
       yield* eventSink.write({
         events: [
           {
+            ...base,
             id: yield* ids.allocate.event({ threadId, commandId }),
             type: "turn-item.updated",
-            threadId,
-            runId: run.id,
-            ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
-            providerInstanceId: run.providerInstanceId,
-            occurredAt: now,
             payload: {
               id: ids.derive.runSignalTurnItem({ runId: run.id, signal }),
               threadId,
@@ -82,6 +112,39 @@ const make = Effect.gen(function* () {
               ...(action === undefined ? {} : { t4Action: action }),
             },
           },
+          ...(run.rootNodeId === null || !(asks || asked !== undefined)
+            ? []
+            : [
+                {
+                  ...base,
+                  id: yield* ids.allocate.event({ threadId, commandId }),
+                  type: "runtime-request.updated" as const,
+                  payload: {
+                    id: requestId,
+                    nodeId: run.rootNodeId,
+                    providerTurnId: null,
+                    nativeRequestRef: null,
+                    // Clients count this kind as an approval and leave showing it to the notice.
+                    // One to be answered by message outlives its run and a restart.
+                    kind: "dynamic_tool_call" as const,
+                    responseCapability: { type: "message" as const },
+                    status: asks ? ("pending" as const) : ("resolved" as const),
+                    createdAt: asked?.createdAt ?? now,
+                    resolvedAt: asks ? null : now,
+                  },
+                },
+              ]),
+          ...(left === undefined
+            ? []
+            : [
+                {
+                  ...base,
+                  nodeId: left.nodeId,
+                  id: yield* ids.allocate.event({ threadId, commandId }),
+                  type: "runtime-request.updated" as const,
+                  payload: { ...left, createdAt: now },
+                },
+              ]),
         ],
       });
     },
@@ -96,7 +159,13 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
-  return ThreadNotices.of({ post });
+  const isAsking = (threadId: ThreadId, key: string) =>
+    projections.getRuntimeRequest(threadId, RuntimeRequestId.make(signalOf(key))).pipe(
+      Effect.map((request) => request?.status === "pending"),
+      Effect.orElseSucceed(() => false),
+    );
+
+  return ThreadNotices.of({ post, isAsking });
 });
 
 export const layer = Layer.effect(ThreadNotices, make);

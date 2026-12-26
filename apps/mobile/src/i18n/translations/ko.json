@@ -2764,6 +2764,7 @@
   "cc49f30722bb861a": "음성 받아쓰기가 사용자의 언어를 지원하지 않습니다.",
   "48660c6ed5220a17": ["음성 받아쓰기를 사용하려면 ", ["platform"], " 이상을 실행하는 지원 기기가 필요합니다."],
   "71c5c59d780cc21a": "음성 받아쓰기에 실패했습니다.",
+  "ce17b93b507738ae": "승인을 기다리는 중",
   "d5c3087874b4aaba": "답변을 보낼 수 없습니다",
   "a39bd5adbd093b60": "확인 필요",
   "b309ef79a47395cb": "이유를 한 문장으로 적어 주세요. 어떤 답변을 고르든 함께 전달됩니다.",
@@ -6446,6 +6447,8 @@
   "6cd19936ba9f9f89": "받아쓰기 다시 시도",
   "136e886dfbe5951a": "음성 녹음기가 준비되지 않았습니다. 다시 시도하세요.",
   "8aa3e3ac3bbc5255": "환경에서 받아쓰려면 T3 Code를 업데이트하세요.",
+  "ea93b19ccc9ec9e2": ["승인을 기다리는 중 · ", ["label"], " · ", ["count"]],
+  "c2b3f29232e02e19": ["승인을 기다리는 중 · ", ["count"]],
   "60fbd9ca94b40a70": [["title"], "의 이유"],
   "15cf3d003cde7ed7": [{ "i": 1, "v": "v" }, "에는 이유가 필요합니다."],
   "9de4e24c9273b496": "이 연결로는 실행을 볼 수 있지만 답변할 수는 없습니다.",
@@ -7320,7 +7323,6 @@
   "bac62ec12d456c64": "모든 세션에서 시작",
   "18865b1ff5d8d40d": "끄면 에이전트가 서버의 도구를 처음 사용할 때 시작합니다. 파일을 감시하거나 포트를 여는 서버라면 켜세요.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
-  "63f6e4e0e59a71e5": "Decision Queue",
   "b3b64259d6648e1d": "Decline",
   "d887c8607153a979": "This Firefox profile has a primary password. Remove it in Firefox settings, import, then set it again.",
   "867395e2ec901675": "You",
@@ -7342,7 +7344,5 @@
   "e288db9d94f096a6": "Waiting for your approval in Muse",
   "7f19ea158edf682e": "Muse bridge token",
   "56ed97e8245754e9": "Copy your token now. It is shown once.",
-  "e46ec2036b8dd2a4": "the agent",
-  "b7b5e743cb1b9c18": ["Decision Queue · ", ["label"], " · ", ["count"]],
-  "03f4a885957151b3": ["Decision Queue · ", ["count"]]
+  "e46ec2036b8dd2a4": "the agent"
 }

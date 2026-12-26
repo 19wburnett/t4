@@ -53,6 +53,9 @@ const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequest
 const ArtifactsPanel = lazyPanel(async () => ({
   default: (await import("../artifacts/ArtifactsPanel")).ArtifactsPanel,
 }));
+const EmployeePanel = lazyPanel(async () => ({
+  default: (await import("../team/EmployeePanel")).EmployeePanel,
+}));
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -467,6 +470,12 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
             workspaceRoot={props.files.workspaceRoot ?? ""}
             workspaceMutationId={props.workspaceMutationId}
           />
+        </Suspense>
+      );
+    case "employee":
+      return (
+        <Suspense fallback={null}>
+          <EmployeePanel threadRef={threadRef} />
         </Suspense>
       );
     case "files":

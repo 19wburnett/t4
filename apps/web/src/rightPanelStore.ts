@@ -25,6 +25,7 @@ const RIGHT_PANEL_KINDS = [
   "files",
   "file",
   "design",
+  "employee",
   "preview",
   "device",
   "terminal",
@@ -63,6 +64,7 @@ export type RightPanelSurface =
     }
   | { id: "diff"; kind: "diff" }
   | { id: "design"; kind: "design" }
+  | { id: "employee"; kind: "employee" }
   | {
       id: "files";
       kind: "files";
@@ -364,6 +366,8 @@ const singletonSurface = (
       return { id: "files", kind };
     case "design":
       return { id: "design", kind };
+    case "employee":
+      return { id: "employee", kind };
     case "pull-requests":
       return { id: "pull-requests", kind };
     case "subagents":

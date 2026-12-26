@@ -12,7 +12,9 @@ import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestration
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { employeePolicyPlace } from "@t3tools/shared/companyTeam";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -21,6 +23,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import * as CompanyBrain from "../../companyBrain/CompanyBrain.ts";
 import * as ServerConfig from "../../config.ts";
 import * as Connectors from "../../connectors/Connectors.ts";
 import { GOOGLE_TOOLS } from "../../connectors/google/googleTools.ts";
@@ -30,9 +33,12 @@ import * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import * as ToolFailures from "../../mcp/ToolFailures.ts";
 import * as ConnectorsHandlers from "../../mcp/toolkits/connectors/handlers.ts";
 import { ConnectorsToolkit } from "../../mcp/toolkits/connectors/tools.ts";
+import * as DecisionQueueHandlers from "../../mcp/toolkits/decisionQueue/handlers.ts";
+import { DecisionQueueToolkit } from "../../mcp/toolkits/decisionQueue/tools.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
+import * as AgentRequests from "../AgentRequests.ts";
 import * as DecisionQueueStore from "../policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
@@ -44,6 +50,20 @@ const codebase = ProjectId.make("codebase");
 const unreadable = ProjectId.make("unreadable");
 const threadId = ThreadId.make("thread-a");
 const teammatesThreadId = ThreadId.make("thread-teammate");
+const employeesThreadId = ThreadId.make("employee:company:bea");
+/** Started by the employee for a task, so nothing on it says whose it is. */
+const errandThreadId = ThreadId.make("thread-errand");
+/** The same as a chat of its own, in a project outside the company. */
+const launchedThreadId = ThreadId.make("thread-launched");
+/** A teammate who was asked to help there. */
+const helpersThreadId = ThreadId.make("thread-helper");
+/** The owner's own chat, doing what the employee just asked it to. */
+const askedThreadId = ThreadId.make("thread-asked");
+/** A company member's fork of the employee's chat. */
+const forkThreadId = ThreadId.make("thread-fork");
+/** Someone of the same name in another company. */
+const namesakesThreadId = ThreadId.make("employee:elsewhere:bea");
+const elsewhere = ProjectId.make("elsewhere");
 const providerInstanceId = ProviderInstanceId.make("claudeAgent");
 
 const email = {
@@ -86,22 +106,48 @@ const fakeGoogle = () => {
   return { sent, broker: { url: "https://broker.example.test", fetch } };
 };
 
-const threads = ThreadManagement.ThreadManagementService.of({
-  getThreadShell: (id: ThreadId) =>
-    Effect.succeed({
-      id,
-      projectId: codebase,
-      ...(id === teammatesThreadId ? { memberId: "lee" } : {}),
-      deletedAt: null,
-      archivedAt: null,
-      activeRunId: RunId.make("run-a"),
-      providerInstanceId,
-      pendingBackgroundTasks: [],
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      linkOrigin: null,
-    } as unknown as OrchestrationV2ThreadShell),
-} as unknown as ThreadManagement.ThreadManagementService["Service"]);
+const CHATS: Record<string, object> = {
+  [teammatesThreadId]: { memberId: "lee" },
+  [employeesThreadId]: { bot: "bea" },
+  [errandThreadId]: { lineage: { parentThreadId: employeesThreadId } },
+  [launchedThreadId]: { projectId: elsewhere },
+  [helpersThreadId]: { bot: "otto", lineage: { parentThreadId: launchedThreadId } },
+  [forkThreadId]: {
+    memberId: "lee",
+    lineage: { parentThreadId: employeesThreadId, relationshipToParent: "fork" },
+  },
+  [namesakesThreadId]: { bot: "bea", projectId: elsewhere },
+};
+
+const threadsWith = (turn: { readonly isAttended: boolean }) =>
+  ThreadManagement.ThreadManagementService.of({
+    getThreadRecords: (id: ThreadId) =>
+      Effect.sync(() => ({
+        thread: id === launchedThreadId ? { launchedFrom: { threadId: employeesThreadId } } : {},
+        runs: [{ startedAt: DateTime.makeUnsafe(0) }],
+        messages: [
+          { createdBy: turn.isAttended ? "user" : "agent" },
+          ...(id === askedThreadId
+            ? [{ createdBy: "agent", senderThreadId: employeesThreadId }]
+            : []),
+        ],
+      })),
+    getThreadShell: (id: ThreadId) =>
+      Effect.succeed({
+        id,
+        projectId: codebase,
+        lineage: { parentThreadId: null },
+        deletedAt: null,
+        archivedAt: null,
+        activeRunId: RunId.make("run-a"),
+        providerInstanceId,
+        pendingBackgroundTasks: [],
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        linkOrigin: null,
+        ...CHATS[id],
+      } as unknown as OrchestrationV2ThreadShell),
+  } as unknown as ThreadManagement.ThreadManagementService["Service"]);
 
 const projects = ProjectService.ProjectService.of({
   getShell: (id: ProjectId) =>
@@ -129,15 +175,19 @@ const withGuard = <A, E, R>(
     /** The messages Google sent. */
     readonly sent: ReadonlyArray<string>;
     readonly notices: ReadonlyArray<ThreadNotices.ThreadNotice>;
+    /** Whether a person wrote in the turn the tools are called from. */
+    readonly turn: { isAttended: boolean };
     readonly setRule: (
       mode: BoundaryPolicyMode,
-      companyId?: ProjectId,
+      companyId?: string,
     ) => ReturnType<PolicyKernelService.PolicyKernelService["Service"]["setPolicy"]>;
     /** Calls a tool as an agent whose app replies `reply`, with what the user pressed in T4, if asked. */
     readonly callTool: (
       app: {
         readonly reply: "accept" | "decline";
         readonly pressed: boolean | "no card" | undefined;
+        /** What happens while the question is open. */
+        readonly meanwhile?: Effect.Effect<void>;
       },
       name: string,
       args: Record<string, unknown>,
@@ -151,12 +201,13 @@ const withGuard = <A, E, R>(
   Effect.suspend(() => {
     const { sent, broker } = fakeGoogle();
     const notices: Array<ThreadNotices.ThreadNotice> = [];
-    const layer = McpHttpServer.toolkitRegistration(
-      ConnectorsToolkit,
-      ConnectorsHandlers.layer,
+    const turn = { isAttended: true };
+    const layer = Layer.merge(
+      McpHttpServer.toolkitRegistration(ConnectorsToolkit, ConnectorsHandlers.layer),
+      McpHttpServer.toolkitRegistration(DecisionQueueToolkit, DecisionQueueHandlers.layer),
     ).pipe(
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      Layer.provideMerge(ConnectorGuard.layer),
+      Layer.provideMerge(Layer.merge(ConnectorGuard.layer, AgentRequests.layer)),
       Layer.provideMerge(
         Layer.mergeAll(
           PolicyKernelService.layer.pipe(
@@ -182,14 +233,26 @@ const withGuard = <A, E, R>(
           ),
           ToolFailures.layer,
           McpProviderSessions.layer,
-          Layer.succeed(ThreadManagement.ThreadManagementService, threads),
+          Layer.succeed(ThreadManagement.ThreadManagementService, threadsWith(turn)),
           Layer.succeed(ProjectService.ProjectService, projects),
           Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, providers),
           Layer.succeed(
             ThreadNotices.ThreadNotices,
             ThreadNotices.ThreadNotices.of({
               post: (notice) => Effect.sync(() => void notices.push(notice)),
+              isAsking: (_, key) =>
+                Effect.sync(
+                  () => notices.findLast((notice) => notice.key === key)?.action !== undefined,
+                ),
             }),
+          ),
+          Layer.succeed(
+            CompanyBrain.CompanyBrain,
+            CompanyBrain.CompanyBrain.of({
+              readRecord: ({ recordId }) => Effect.succeed({ title: recordId } as never),
+            } satisfies Partial<
+              CompanyBrain.CompanyBrain["Service"]
+            > as unknown as CompanyBrain.CompanyBrain["Service"]),
           ),
         ),
       ),
@@ -218,6 +281,7 @@ const withGuard = <A, E, R>(
         linear: linear.id,
         sent,
         notices,
+        turn,
         setRule: (mode, companyId) =>
           policy.setPolicy({
             scope: companyId === undefined ? "personal" : "company",
@@ -226,7 +290,7 @@ const withGuard = <A, E, R>(
             targetId: google.id,
             mode,
           }),
-        callTool: ({ reply, pressed }, name, args, from = threadId) => {
+        callTool: ({ reply, pressed, meanwhile = Effect.void }, name, args, from = threadId) => {
           const capabilities = { elicitation: {} };
           const client = {
             clientId: 1,
@@ -266,10 +330,14 @@ const withGuard = <A, E, R>(
                 },
                 getClient: Effect.succeed({
                   elicit: ({ message }: { readonly message: string }) =>
-                    (typeof pressed !== "boolean"
-                      ? Effect.void
-                      : sessions.answerApprovalRequests(from, message, pressed)
-                    ).pipe(Effect.as({ action: reply })),
+                    meanwhile.pipe(
+                      Effect.andThen(
+                        typeof pressed !== "boolean"
+                          ? Effect.void
+                          : sessions.answerApprovalRequests(from, message, pressed),
+                      ),
+                      Effect.as({ action: reply }),
+                    ),
                 }) as unknown as McpSchema.McpServerClient["Service"]["getClient"],
               }),
             ),
@@ -383,6 +451,218 @@ describe("ConnectorGuard", () => {
         yield* setRule("ask-before-changes");
         yield* setRule("full-access", company);
         expect(yield* reviewed("gmail_send")).toBe("ask");
+      }),
+    ),
+  );
+
+  it.effect("keeps an employee to their own limit, also in chats they start for the work", () =>
+    withGuard(({ callTool, google, setRule }) =>
+      Effect.gen(function* () {
+        yield* setRule("read-only", employeePolicyPlace(company, "bea"));
+        const sends = (from: ThreadId) =>
+          callTool(
+            { reply: "accept", pressed: true },
+            "t3_connector_call",
+            { connectorId: google, tool: "gmail_send", arguments: email },
+            from,
+          ).pipe(Effect.map(({ isError }) => isError !== true));
+        expect(yield* sends(threadId)).toBe(true);
+        expect(yield* sends(employeesThreadId)).toBe(false);
+        expect(yield* sends(errandThreadId)).toBe(false);
+        expect(yield* sends(launchedThreadId)).toBe(false);
+        expect(yield* sends(helpersThreadId)).toBe(false);
+        expect(yield* sends(askedThreadId)).toBe(false);
+        // Someone's own limit can hold them back further, never let them past the company's.
+        yield* setRule("full-access", employeePolicyPlace(company, "bea"));
+        yield* setRule("read-only", company);
+        expect(yield* sends(employeesThreadId)).toBe(false);
+      }),
+    ),
+  );
+
+  it.effect(
+    "leaves what an employee asks while nobody is there, and a yes in the chat does it once",
+    () =>
+      withGuard(({ callTool, google, policy, sent, notices, turn }) =>
+        Effect.gen(function* () {
+          const send = (from: ThreadId, body = email.body) =>
+            callTool(
+              { reply: "accept", pressed: true },
+              "t3_connector_call",
+              { connectorId: google, tool: "gmail_send", arguments: { ...email, body } },
+              from,
+            );
+          const waiting = policy.listDecisions({ status: "pending" });
+          turn.isAttended = false;
+          yield* send(employeesThreadId);
+          // One request for one email, also from a chat they started for the work.
+          yield* send(errandThreadId);
+          yield* send(errandThreadId, "Another one.");
+          yield* send(helpersThreadId);
+          yield* send(forkThreadId, "From a member.");
+          expect(sent).toEqual([]);
+          expect(
+            (yield* waiting).map(({ sourceThreadId, actorAgent }) => [sourceThreadId, actorAgent]),
+          ).toEqual(
+            expect.arrayContaining([
+              [employeesThreadId, "bea"],
+              [errandThreadId, "bea"],
+              [helpersThreadId, "otto"],
+              [forkThreadId, providerInstanceId],
+            ]),
+          );
+
+          // Later the owner writes "go ahead", so they ask again, and this time someone is there.
+          turn.isAttended = true;
+          expect((yield* send(employeesThreadId)).isError).toBe(false);
+          expect(sent).toHaveLength(1);
+          expect(notices.at(-1)).toMatchObject({ threadId: employeesThreadId, title: "Done" });
+          expect(yield* waiting).toHaveLength(3);
+        }),
+      ),
+  );
+
+  it.effect("does once what the owner approves in two places, however the agent writes it", () =>
+    withGuard(({ callTool, google, guard, policy, sent, turn }) =>
+      Effect.gen(function* () {
+        const send = (
+          meanwhile: Effect.Effect<void> = Effect.void,
+          to: string | ReadonlyArray<string> = "dana@example.test",
+        ) =>
+          callTool(
+            { reply: "accept", pressed: true, meanwhile },
+            "t3_connector_call",
+            { connectorId: google, tool: "gmail_send", arguments: { ...email, to } },
+            employeesThreadId,
+          ).pipe(Effect.map(({ content }) => JSON.stringify(content)));
+        turn.isAttended = false;
+        yield* send(Effect.void, email.to);
+        turn.isAttended = true;
+        const [kept] = yield* policy.listDecisions({ status: "pending", viewerRole: "owner" });
+        const approveKept = answer(policy, kept!, "approved").pipe(
+          Effect.flatMap(guard.settle),
+          Effect.orDie,
+          Effect.asVoid,
+        );
+        expect(yield* send(approveKept)).toContain("Not repeated");
+        // Some apps hand on the answer by calling again. By then the request is gone.
+        expect(yield* send()).toContain("Not repeated");
+        expect(sent).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it.effect("brings a request that waits up again where the owner says to go ahead", () =>
+    withGuard(({ callTool, google, policy, sent, notices, turn }) =>
+      Effect.gen(function* () {
+        const yes = { reply: "accept", pressed: true } as const;
+        const send = (from: ThreadId, body: string) =>
+          callTool(
+            yes,
+            "t3_connector_call",
+            { connectorId: google, tool: "gmail_send", arguments: { ...email, body } },
+            from,
+          ).pipe(Effect.map(({ content }) => JSON.stringify(content)));
+        const settle = (decisionId: string, how: string, from = employeesThreadId) =>
+          callTool(yes, "t4_decision_settle", { decisionId, how }, from).pipe(
+            Effect.map(({ isError }) => isError !== true),
+          );
+        turn.isAttended = false;
+        yield* send(errandThreadId, "The first draft.");
+        const [first] = yield* policy.listDecisions({ status: "pending" });
+        // A newer version does not take its place by itself, but the agent is told of it.
+        expect(yield* send(errandThreadId, "The second draft.")).toContain(first!.id);
+        const second = (yield* policy.listDecisions({ status: "pending" })).find(
+          ({ id }) => id !== first!.id,
+        );
+        expect(yield* settle(first!.id, "withdraw")).toBe(true);
+        expect(notices.at(-1)).toMatchObject({ threadId: errandThreadId, title: "Withdrawn" });
+
+        // Only for whoever asked, and not while nobody is there to answer.
+        for (const from of [threadId, forkThreadId, namesakesThreadId]) {
+          expect(yield* settle(second!.id, "withdraw", from)).toBe(false);
+        }
+        yield* settle(second!.id, "ask_here");
+        expect(sent).toEqual([]);
+        turn.isAttended = true;
+        yield* settle(second!.id, "ask_here");
+        yield* settle(second!.id, "ask_here");
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toContain("The second draft.");
+        expect(yield* policy.listDecisions({ status: "pending" })).toEqual([]);
+
+        // Not with something only the owner may read. Others can see the chat.
+        const own = {
+          kind: "release-approval",
+          actorAgent: "bea",
+          sourceThreadId: employeesThreadId,
+          targetKind: "release",
+          targetId: "site",
+          targetLabel: "Website",
+          summary: "Publish the site",
+          proposedAction: "Publish the site",
+          payloadPreview: "All pages",
+        } as const;
+        const secret = yield* policy.enqueueDecision({ ...own, privateContent: "The price list" });
+        expect(yield* settle(secret.id, "ask_here")).toBe(false);
+        const open = yield* policy.enqueueDecision(own);
+        expect(yield* settle(open.id, "ask_here")).toBe(true);
+        expect(notices.at(-1)).toMatchObject({ key: open.id, title: "Approved" });
+      }),
+    ),
+  );
+
+  it.effect("does not take an agent's own request for one T4 keeps", () =>
+    withGuard(({ callTool, google, policy, sent }) =>
+      Effect.gen(function* () {
+        const call = { connectorId: google, tool: "gmail_send", arguments: email };
+        yield* policy.enqueueDecision({
+          kind: "connector-mutation",
+          actorAgent: "Neon",
+          sourceThreadId: threadId,
+          targetKind: "connector",
+          targetId: google,
+          targetLabel: "Google",
+          summary: "Send an email to dana@example.test",
+          proposedAction: "Send an email to dana@example.test",
+          payloadPreview: "From: ana@example.test",
+          payload: call,
+        });
+        yield* callTool({ reply: "accept", pressed: true }, "t3_connector_call", call);
+        expect(sent).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it.effect("lets an agent try again what the owner approved and the service refused", () =>
+    withGuard(({ callTool, google, guard, policy }) =>
+      Effect.gen(function* () {
+        const held = yield* holdEmail(guard, google, { subject: "Over the limit" });
+        yield* answer(policy, held, "approved").pipe(Effect.flatMap(guard.settle), Effect.flip);
+        const again = yield* callTool({ reply: "accept", pressed: true }, "t3_connector_call", {
+          connectorId: google,
+          tool: "gmail_send",
+          arguments: { ...email, subject: "Over the limit" },
+        });
+        expect(JSON.stringify(again.content)).toContain("Daily limit reached.");
+      }),
+    ),
+  );
+
+  it.effect("says so when a restart came between the owner's yes and the answer", () =>
+    withGuard(({ guard, policy, google, sent, notices }) =>
+      Effect.gen(function* () {
+        const claimed = yield* answer(policy, yield* holdEmail(guard, google), "approved");
+        yield* policy.claimApprovedExecution({
+          decisionId: claimed.id,
+          expectedPayloadHash: claimed.payloadHash,
+        });
+        const monday = yield* holdEmail(guard, google, { subject: "Monday" });
+        yield* answer(policy, monday, "approved");
+        yield* Layer.build(Layer.fresh(ConnectorGuard.layer));
+        const last = (key: string) => notices.findLast((notice) => notice.key === key)?.title;
+        expect([last(claimed.id), last(monday.id)]).toEqual(["Not sure", "Not done"]);
+        expect(sent).toEqual([]);
       }),
     ),
   );

@@ -128,6 +128,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.companyBrainConnect]: AuthSourceControlWriteScope,
   [WS_METHODS.companyBrainSync]: AuthSourceControlWriteScope,
   [WS_METHODS.companyBrainDisconnect]: AuthSourceControlWriteScope,
+  // An employee is a chat and its scheduled tasks: whoever may start those.
+  [WS_METHODS.teamHire]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamOpenChat]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamAddDuty]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamSetPaused]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamLetGo]: AuthOrchestrationOperateScope,
   // Sending acts as the account with its saved credentials: whoever may change them.
   [WS_METHODS.companyChannelsSend]: AuthSettingsWriteScope,
   // Connectors hold credentials every agent here acts with, like the secrets Settings saves.

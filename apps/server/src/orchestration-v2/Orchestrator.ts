@@ -746,13 +746,20 @@ export class OrchestratorV2 extends Context.Service<OrchestratorV2, Orchestrator
   "t3/orchestration-v2/Orchestrator/OrchestratorV2",
 ) {}
 
-/** A fork belongs to whoever forked it, not to whoever started the source. */
+/**
+ * A fork belongs to whoever forked it, not to whoever started the source. T4: an AI employee works
+ * as the owner, so a teammate's fork of their chat is not the employee's.
+ */
 function forkCompanyFields(
   target: OrchestrationV2AppThread,
   memberId: string | undefined,
 ): OrchestrationV2AppThread {
-  const { memberId: _memberId, ...rest } = target;
-  return { ...rest, ...companyFieldsOf({ memberId }) };
+  const { memberId: _memberId, bot, ...rest } = target;
+  return {
+    ...rest,
+    ...companyFieldsOf({ memberId }),
+    ...(bot === undefined || memberId !== undefined ? {} : { bot }),
+  };
 }
 
 /** Run ordinals can skip values: a queued run moves past newer runs when it starts. */

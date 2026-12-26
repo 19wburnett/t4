@@ -2768,6 +2768,7 @@
   "cc49f30722bb861a": "La transcripción de voz no admite ninguno de tus idiomas.",
   "48660c6ed5220a17": ["La transcripción de voz requiere un dispositivo compatible con ", ["platform"], " o posterior."],
   "71c5c59d780cc21a": "Falló la transcripción de voz.",
+  "ce17b93b507738ae": "Espera tu visto bueno",
   "d5c3087874b4aaba": "No se pudo enviar la respuesta",
   "a39bd5adbd093b60": "Te necesitan",
   "b309ef79a47395cb": "El porqué, en una frase. Acompaña a la respuesta que elijas.",
@@ -7162,6 +7163,8 @@
   "6cd19936ba9f9f89": "Reintentar dictado",
   "136e886dfbe5951a": "La grabadora de voz no está lista. Inténtalo de nuevo.",
   "8aa3e3ac3bbc5255": "Actualiza T3 Code para transcribir en un entorno.",
+  "ea93b19ccc9ec9e2": ["Espera tu visto bueno · ", ["label"], " · ", ["count"]],
+  "c2b3f29232e02e19": ["Espera tu visto bueno · ", ["count"]],
   "60fbd9ca94b40a70": ["Motivo de ", ["title"]],
   "15cf3d003cde7ed7": [{ "i": 1, "v": "v" }, " necesita un motivo."],
   "9de4e24c9273b496": "Esta conexión puede leer ejecuciones, pero no responderlas.",
@@ -8040,7 +8043,6 @@
   "bac62ec12d456c64": "Iniciar con cada sesión",
   "18865b1ff5d8d40d": "Si no, los agentes lo inician la primera vez que usan una de sus herramientas. Actívalo para un servidor que vigile archivos o abra un puerto.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
-  "63f6e4e0e59a71e5": "Decision Queue",
   "b3b64259d6648e1d": "Decline",
   "d887c8607153a979": "This Firefox profile has a primary password. Remove it in Firefox settings, import, then set it again.",
   "867395e2ec901675": "You",
@@ -8062,7 +8064,5 @@
   "e288db9d94f096a6": "Waiting for your approval in Muse",
   "7f19ea158edf682e": "Muse bridge token",
   "56ed97e8245754e9": "Copy your token now. It is shown once.",
-  "e46ec2036b8dd2a4": "the agent",
-  "b7b5e743cb1b9c18": ["Decision Queue · ", ["label"], " · ", ["count"]],
-  "03f4a885957151b3": ["Decision Queue · ", ["count"]]
+  "e46ec2036b8dd2a4": "the agent"
 }

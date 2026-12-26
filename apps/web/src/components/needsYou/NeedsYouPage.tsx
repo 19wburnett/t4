@@ -11,6 +11,7 @@ import { isElectron } from "~/env";
 import { useProviderEntryByEnvironmentAndInstanceId } from "~/hooks/useProviderEntryByEnvironmentAndInstanceId";
 import { companyChannelEnvironment } from "~/state/companyChannels";
 import { useVisibleThreadShells } from "~/state/entities";
+import { withoutCardsAtom } from "~/state/needsYou";
 import { useEnvironmentScope } from "~/state/session";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
@@ -31,11 +32,15 @@ export function NeedsYouPage() {
   const gt = useGT();
   const threads = useVisibleThreadShells();
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const sections = groupNeedsYou(threads, (thread) =>
-    resolveThreadLastVisitedAt(
-      thread.lastVisitedAt,
-      localLastVisitedAt[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
-    ),
+  const withoutCards = useAtomValue(withoutCardsAtom);
+  const sections = groupNeedsYou(
+    threads,
+    (thread) =>
+      resolveThreadLastVisitedAt(
+        thread.lastVisitedAt,
+        localLastVisitedAt[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
+      ),
+    withoutCards,
   );
   const companies = useSettingsProjectGroups().filter((group) => !group.archived);
   const companyByProject = new Map(

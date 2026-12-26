@@ -7,6 +7,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { TEAM } from "@t3tools/client-runtime/state/team";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
@@ -16,9 +17,11 @@ import { useWriteCompanyBrain } from "~/components/companyHub/useWriteCompanyBra
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { m } from "~/t4/messages";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
+import { companyBrainEnvironment } from "~/state/companyBrain";
 import { waitForProject } from "~/state/entities";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { getClientSettings } from "./useSettings";
 
@@ -34,6 +37,7 @@ export function useCompanyActions() {
     reportFailure: false,
   });
   const writeCompanyBrain = useWriteCompanyBrain();
+  const readRecords = useAtomQueryRunner(companyBrainEnvironment.records, { reportFailure: false });
   const navigate = useNavigate();
   const activeCompanyKey = useActiveCompanyKey();
 
@@ -283,6 +287,21 @@ export function useCompanyActions() {
   };
 
   const demoteCompanyToProject = async (company: SidebarProjectSnapshot): Promise<boolean> => {
+    // A project has no team, so their duties would run on with nobody to see or stop them.
+    for (const { environmentId, id: projectId } of company.memberProjects) {
+      const team = await readRecords({ environmentId, input: { projectId, collection: TEAM } });
+      if (team._tag === "Failure" || team.value.records.length === 0) continue;
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not convert company to a project")),
+          description: m(
+            msg`Let ${{ names: team.value.records.map(({ title }) => title).join(", ") }} go first. Only a company has a team.`,
+          ),
+        }),
+      );
+      return false;
+    }
     for (const member of company.memberProjects) {
       const ok = await updateMember(
         member.environmentId,

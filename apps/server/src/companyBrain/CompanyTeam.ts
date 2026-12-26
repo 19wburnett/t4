@@ -7,34 +7,41 @@ import {
   type OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts/orchestratorMcp";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
-  buildEmployeePrompt,
   type EmployeeProvider,
   employeeProviderOf,
+  findEmployee,
   TEAM_COLLECTION,
 } from "@t3tools/shared/companyTeam";
 import * as Effect from "effect/Effect";
 
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts";
 import { loadCaller, resolveProjectId } from "../mcp/threadAccess.ts";
+import * as Team from "../t4/team/Team.ts";
 import * as CompanyBrain from "./CompanyBrain.ts";
 
 const TEAM = CompanyBrainCollectionId.make(TEAM_COLLECTION);
 
-/** Muse and Grok Bot are bridge instances; coding employees run on that driver's default. */
+/** The provider their own chat is on now, else the one their record names, else the sender's. */
 function employeeDelegateTarget(
-  provider: EmployeeProvider,
-): NonNullable<OrchestratorMcpDelegateTaskInput["target"]> {
-  switch (provider) {
-    case "muse":
-      return { providerInstanceId: ProviderInstanceId.make("museBot") };
-    case "grok":
-      return { providerInstanceId: ProviderInstanceId.make("grokBot") };
-    case "claude":
-      return { driverKind: ProviderDriverKind.make("claudeAgent") };
-    case "codex":
-      return { driverKind: ProviderDriverKind.make("codex") };
+  chat: OrchestrationV2ThreadShell | null,
+  provider: EmployeeProvider | null,
+): OrchestratorMcpDelegateTaskInput["target"] {
+  if (chat !== null) {
+    const { instanceId, model } = chat.modelSelection;
+    return { providerInstanceId: instanceId, model };
   }
+  if (provider === null) return undefined;
+  return {
+    ...(provider.instanceId === undefined
+      ? {}
+      : { providerInstanceId: ProviderInstanceId.make(provider.instanceId) }),
+    ...(provider.driverKind === undefined
+      ? {}
+      : { driverKind: ProviderDriverKind.make(provider.driverKind) }),
+    ...(provider.model === undefined ? {} : { model: provider.model }),
+  };
 }
 
 const TITLE_LIMIT = 80;
@@ -65,18 +72,20 @@ export const messageBot = Effect.fn("CompanyTeam.messageBot")(function* (input: 
     code: "invalid_request",
     message: `No teammate "${input.bot}". List them with t3_brain_find, collection "${TEAM_COLLECTION}".`,
   });
-  const record = yield* brain.readRecord({ projectId, collection: TEAM, recordId: input.bot }).pipe(
+  const { records } = yield* brain.listRecords({ projectId, collection: TEAM }).pipe(
     Effect.catchTags({
       CompanyBrainError: (error) =>
         Effect.fail(
-          error.reason === "unknown_record" || error.reason === "unknown_collection"
+          error.reason === "unknown_collection"
             ? notFound
             : new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
         ),
     }),
   );
+  const record = findEmployee(records, input.bot);
+  if (record === undefined) return yield* notFound;
   const sender = caller.caller?.bot;
-  if (sender === input.bot) {
+  if (sender === record.id) {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message: "That is you. Message a different teammate, or do the work in this thread.",
@@ -89,22 +98,19 @@ export const messageBot = Effect.fn("CompanyTeam.messageBot")(function* (input: 
           Effect.map((found) => found.title),
           Effect.orElseSucceed(() => null),
         );
-  const role = record.fields.role;
+  const chat = yield* (yield* Team.Team)
+    .findChat({ projectId, employeeId: record.id })
+    .pipe(Effect.orElseSucceed(() => null));
+  const target = employeeDelegateTarget(chat, employeeProviderOf(record.fields));
   const service = yield* OrchestratorMcpService.OrchestratorMcpService;
   return yield* service.delegateTask(
     caller.scope,
     {
-      task: buildEmployeePrompt(
-        {
-          name: record.title,
-          role: typeof role === "string" && role.trim() !== "" ? role : record.title,
-        },
-        record.body,
-        teammateTask(from, input.message),
-      ),
-      target: employeeDelegateTarget(employeeProviderOf(record.fields)),
+      // Who they are and what they remember reaches them as in their own chat.
+      task: teammateTask(from, input.message),
+      ...(target === undefined ? {} : { target }),
       title: messageTitle(input.message),
     },
-    { bot: input.bot },
+    { bot: record.id },
   );
 });

@@ -2568,6 +2568,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                       reviews: [],
                     }),
                   change: () => Effect.die("not used"),
+                  onHeld: () => Effect.void,
                 },
                 request: () => Effect.die("not used"),
               },
