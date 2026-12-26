@@ -40,6 +40,7 @@ const access = Effect.fn(function* (fence: ReturnType<typeof session>) {
     teammatesThread: yield* thread("thread:ana"),
     ownersThread: yield* thread("thread:owner"),
     ownerWork: yield* allowed(fence.assertNotFenced("manage routines")),
+    ownersMail: yield* allowed(fence.assertOwner("open their email")),
   };
 });
 
@@ -52,24 +53,28 @@ it.effect("a teammate changes only their own threads and runs nothing as the own
       teammatesThread: false,
       ownersThread: false,
       ownerWork: false,
+      ownersMail: false,
     });
   }),
 );
 
-it.effect("an admin teammate and the owner are not fenced, and the owner stays unnamed", () =>
-  Effect.gen(function* () {
-    const everything = {
-      ownThread: true,
-      teammatesThread: true,
-      ownersThread: true,
-      ownerWork: true,
-    };
-    const admin = session(companyMemberSubject("sam"), COMPANY_ADMIN_SCOPES);
-    assert.deepEqual(admin.author, { memberId: "sam", name: "Sam" });
-    assert.deepEqual(yield* access(admin), everything);
+it.effect(
+  "an admin teammate and the owner are not fenced, but only the owner opens their mail",
+  () =>
+    Effect.gen(function* () {
+      const everything = {
+        ownThread: true,
+        teammatesThread: true,
+        ownersThread: true,
+        ownerWork: true,
+        ownersMail: true,
+      };
+      const admin = session(companyMemberSubject("sam"), COMPANY_ADMIN_SCOPES);
+      assert.deepEqual(admin.author, { memberId: "sam", name: "Sam" });
+      assert.deepEqual(yield* access(admin), { ...everything, ownersMail: false });
 
-    const owner = session("desktop-bootstrap", [AuthOrchestrationOperateScope]);
-    assert.isUndefined(owner.author);
-    assert.deepEqual(yield* access(owner), everything);
-  }),
+      const owner = session("desktop-bootstrap", [AuthOrchestrationOperateScope]);
+      assert.isUndefined(owner.author);
+      assert.deepEqual(yield* access(owner), everything);
+    }),
 );

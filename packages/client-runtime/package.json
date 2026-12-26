@@ -228,6 +228,7 @@
     "./pull-request-project-filter": "./src/pullRequestProjectFilter.ts",
     "./thread-pull-request-compatibility": "./src/threadPullRequestCompatibility.ts",
     "./file-preview": "./src/filePreview.ts",
+    "./email": "./src/email.ts",
     "./device/frame": "./src/device/frame.ts",
     "./device/phone-viewer": "./src/device/phoneViewer.ts",
     "./device/phone-interaction": "./src/device/phoneInteraction.ts",
@@ -289,6 +290,10 @@
     "./state/companyBrain": {
       "types": "./src/state/companyBrain.ts",
       "default": "./src/state/companyBrain.ts"
+    },
+    "./state/email": {
+      "types": "./src/state/email.ts",
+      "default": "./src/state/email.ts"
     },
     "./state/team": {
       "types": "./src/state/team.ts",

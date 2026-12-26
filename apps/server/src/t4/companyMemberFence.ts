@@ -25,6 +25,16 @@ export function makeCompanyMemberFence(
       memberId === undefined ? undefined : { memberId, name: session.clientLabel ?? memberId },
     assertMayChange: (threadIds: ReadonlyArray<ThreadId>) =>
       ThreadManagementService.assertMemberMayChange(getThreadShell, fencedMemberId, threadIds),
+    /** What is the owner's alone, such as their mail. An admin of the company is a teammate too. */
+    assertOwner: (what: string) =>
+      memberId === undefined
+        ? Effect.void
+        : Effect.fail(
+            new EnvironmentAuthorizationError({
+              message: `Only the owner of this T4 can ${what}.`,
+              requiredScope: AuthAccessWriteScope,
+            }),
+          ),
     /** Work that runs as the owner, such as routines and imports, stays with the owner and admins. */
     assertNotFenced: (what: string) =>
       fencedMemberId === undefined

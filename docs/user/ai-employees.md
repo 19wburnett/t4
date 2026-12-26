@@ -19,7 +19,8 @@ that chat has full access.
 ## Work with them
 
 Click someone in the team to open their chat, and write to them as you would to
-a person. Work that takes longer gets a chat of its own, listed under **Other
+a person. Got an email that's theirs to handle? Open it under
+[Email](./email.md) and choose **Give to**. Work that takes longer gets a chat of its own, listed under **Other
 chats** in their side panel, so the main one stays readable.
 
 To move someone to another provider or model, pick it in their chat. They keep

@@ -20,6 +20,7 @@ import * as ArtifactShareRoutes from "./artifacts/artifactShareRoutes.ts";
 import * as ArtifactShares from "./artifacts/ArtifactShares.ts";
 import * as ArtifactStore from "./artifacts/ArtifactStore.ts";
 import * as ConnectorGuard from "./connectors/ConnectorGuard.ts";
+import * as Email from "./email/Email.ts";
 import * as MuseReviews from "./MuseReviews.ts";
 import * as DecisionQueueStore from "./policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "./policy/PolicyKernelService.ts";
@@ -68,6 +69,7 @@ export const layerServices = CompanyChannels.layer.pipe(
         MuseReviews.layer,
         AgentRequests.layer,
         DutyAlerts.layer,
+        Email.layer,
       ).pipe(Layer.provideMerge(Layer.mergeAll(Connectors.layer, layerPolicy, layerNotices))),
       WebsiteAccessService.layer.pipe(
         Layer.provide(WebsiteGrantStore.layer),

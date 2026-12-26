@@ -589,6 +589,17 @@ import {
   DecisionQueueRpcResolveInput,
 } from "./decisionQueue.ts";
 import {
+  EmailAttachmentFile,
+  EmailAttachmentInput,
+  EmailConversation,
+  EmailConversationInput,
+  EmailList,
+  EmailListInput,
+  EmailReplyInput,
+  EmailReplyResult,
+  EmailUpdateInput,
+} from "./email.ts";
+import {
   TeamAddDutyInput,
   TeamChat,
   TeamEmployeeInput,
@@ -836,6 +847,11 @@ export const WS_METHODS = {
   companyBrainConnect: "companyBrain.connect",
   companyBrainSync: "companyBrain.sync",
   companyBrainDisconnect: "companyBrain.disconnect",
+  emailList: "email.list",
+  emailRead: "email.read",
+  emailOpenAttachment: "email.openAttachment",
+  emailUpdate: "email.update",
+  emailReply: "email.reply",
   teamHire: "team.hire",
   teamOpenChat: "team.openChat",
   teamUpdate: "team.update",
@@ -1785,6 +1801,36 @@ const WsCompanyBrainDisconnectRpc = Rpc.make(WS_METHODS.companyBrainDisconnect, 
   payload: CompanyBrainProjectInput,
   success: CompanyBrainSource,
   error: companyBrainErrors,
+});
+
+const WsEmailListRpc = Rpc.make(WS_METHODS.emailList, {
+  payload: EmailListInput,
+  success: EmailList,
+  error: connectorErrors,
+});
+
+const WsEmailReadRpc = Rpc.make(WS_METHODS.emailRead, {
+  payload: EmailConversationInput,
+  success: EmailConversation,
+  error: connectorErrors,
+});
+
+const WsEmailOpenAttachmentRpc = Rpc.make(WS_METHODS.emailOpenAttachment, {
+  payload: EmailAttachmentInput,
+  success: EmailAttachmentFile,
+  error: connectorErrors,
+});
+
+const WsEmailUpdateRpc = Rpc.make(WS_METHODS.emailUpdate, {
+  payload: EmailUpdateInput,
+  success: Schema.Struct({}),
+  error: connectorErrors,
+});
+
+const WsEmailReplyRpc = Rpc.make(WS_METHODS.emailReply, {
+  payload: EmailReplyInput,
+  success: EmailReplyResult,
+  error: connectorErrors,
 });
 
 const teamErrors = Schema.Union([TeamError, EnvironmentAuthorizationError]);
@@ -3577,6 +3623,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsCompanyBrainConnectRpc,
   WsCompanyBrainSyncRpc,
   WsCompanyBrainDisconnectRpc,
+  WsEmailListRpc,
+  WsEmailReadRpc,
+  WsEmailOpenAttachmentRpc,
+  WsEmailUpdateRpc,
+  WsEmailReplyRpc,
   WsTeamHireRpc,
   WsTeamOpenChatRpc,
   WsTeamUpdateRpc,

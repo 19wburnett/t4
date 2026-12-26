@@ -61,6 +61,7 @@ import {
   relayCallbackUrl,
   refreshTokens,
 } from "./google/googleOAuth.ts";
+import type { GoogleRequest } from "./google/googleRequest.ts";
 import { GOOGLE_TOOLS, googleAccountEmail, makeGoogleClient } from "./google/googleTools.ts";
 
 const CONNECTORS_FILE = "connectors.json";
@@ -88,6 +89,8 @@ const decodeConnectorsFile = Schema.decodeUnknownEffect(ConnectorsFile);
 const encodeConnectorsFile = Schema.encodeSync(ConnectorsFile);
 
 const secretName = (id: ConnectorId) => `connector-${id}`;
+
+const isConnectorError = Schema.is(ConnectorError);
 
 const connectorError = (reason: ConnectorFailure, message: string) =>
   new ConnectorError({ reason, message });
@@ -140,6 +143,39 @@ const upstreamFailure = (name: string, cause: unknown, kind: SignInKind = "key")
   return connectorError("provider_error", `${name} returned an error: ${detail}`);
 };
 
+/** What was asked for is not in the Google account, or not any more. */
+export class GoogleNotFoundError extends Schema.TaggedError<GoogleNotFoundError>()(
+  "GoogleNotFoundError",
+  {},
+) {
+  override get message(): string {
+    return "This is no longer in the Google account.";
+  }
+}
+
+/** Google wants fewer requests for a while, and did not do this one. */
+export class GoogleBusyError extends Schema.TaggedError<GoogleBusyError>()("GoogleBusyError", {
+  /** In Google's words, which can name the limit and when it ends. */
+  said: Schema.String,
+}) {
+  override get message(): string {
+    return `Google is limiting this account for now: ${this.said}`;
+  }
+}
+
+const googleFailure = (name: string, cause: unknown) => {
+  const status = httpStatus(cause);
+  const said = cause instanceof Error ? cause.message : String(cause);
+  if (status === 404) return new GoogleNotFoundError();
+  if (status === 429 || (status === 403 && /rate limit|quota/i.test(said))) {
+    return new GoogleBusyError({ said });
+  }
+  // Google can refuse one request while the account works.
+  return status === 403
+    ? connectorError("provider_error", `${name} returned an error: ${said}`)
+    : upstreamFailure(name, cause, "google");
+};
+
 const toConnector = (record: ConnectorRecord): Connector => ({
   id: record.id,
   name: record.name,
@@ -174,6 +210,16 @@ export class Connectors extends Context.Service<
       tool: string,
       args: Record<string, unknown>,
     ) => Effect.Effect<UpstreamCallResult, ConnectorError>;
+    /** A Google account's address and its own APIs, for what T4 shows the account's owner. */
+    readonly google: (id: ConnectorId) => Effect.Effect<
+      {
+        readonly email: string;
+        readonly request: (
+          ...input: Parameters<GoogleRequest>
+        ) => Effect.Effect<unknown, ConnectorError | GoogleNotFoundError | GoogleBusyError>;
+      },
+      ConnectorError
+    >;
     readonly googleSignInStart: (
       httpBaseUrl: string,
     ) => Effect.Effect<ConnectorSignIn, ConnectorError>;
@@ -408,7 +454,7 @@ const make = Effect.fn("Connectors.make")(function* (options: ConnectorsOptions)
     );
 
   /** Records an auth refusal or an unreachable server as the connector's health. */
-  const tracked = <A>(record: ConnectorRecord, effect: Effect.Effect<A, ConnectorError>) =>
+  const tracked = <A, E>(record: ConnectorRecord, effect: Effect.Effect<A, ConnectorError | E>) =>
     effect.pipe(
       Effect.tap(() =>
         record.lastError === null
@@ -416,7 +462,8 @@ const make = Effect.fn("Connectors.make")(function* (options: ConnectorsOptions)
           : patchRecord(record.id, { lastError: null }).pipe(Effect.ignore),
       ),
       Effect.tapError((error) =>
-        error.reason === "auth_failed" || error.reason === "unreachable"
+        isConnectorError(error) &&
+        (error.reason === "auth_failed" || error.reason === "unreachable")
           ? patchRecord(record.id, { lastError: error.message }).pipe(Effect.ignore)
           : Effect.void,
       ),
@@ -561,6 +608,25 @@ const make = Effect.fn("Connectors.make")(function* (options: ConnectorsOptions)
         ),
       ),
     );
+  });
+
+  const googleAccount = Effect.fn("Connectors.google")(function* (id: ConnectorId) {
+    const record = yield* findRecord(id);
+    const request = record.source._tag === "google" ? (yield* clientFor(record)).google : undefined;
+    if (record.source._tag !== "google" || request === undefined) {
+      return yield* connectorError("unknown_connector", `${record.name} is not a Google account.`);
+    }
+    return {
+      email: record.source.email,
+      request: (...input: Parameters<GoogleRequest>) =>
+        tracked(
+          record,
+          Effect.tryPromise({
+            try: () => request(...input),
+            catch: (cause) => googleFailure(record.name, cause),
+          }),
+        ),
+    };
   });
 
   const dropPending = (state: string) =>
@@ -779,6 +845,7 @@ const make = Effect.fn("Connectors.make")(function* (options: ConnectorsOptions)
     refresh,
     describeTool,
     callTool,
+    google: googleAccount,
     googleSignInStart,
     oauthSignInStart,
     signInWait,

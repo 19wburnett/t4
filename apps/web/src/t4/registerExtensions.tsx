@@ -1,6 +1,7 @@
 import { msg } from "gt-react";
 
 import { ArtifactsSidebarLink } from "../components/artifacts/ArtifactsSidebarLink";
+import { EmailSidebarLink } from "../components/email/EmailSidebarLink";
 import { NeedsYouLink } from "../components/team/NeedsYouLink";
 import { SidebarTeam } from "../components/team/SidebarTeam";
 import { t4ExtensionSlots } from "./T4ExtensionSlots";
@@ -21,6 +22,14 @@ t4ExtensionSlots.register("sidebar-section", {
   order: 20,
   isVisible: ({ isSearchingThreads }) => !isSearchingThreads,
   render: ({ pathname }) => <NeedsYouLink pathname={pathname} />,
+});
+t4ExtensionSlots.register("sidebar-section", {
+  id: "t4.email",
+  placement: "above-projects",
+  label: msg("Email"),
+  order: 30,
+  isVisible: ({ isSearchingThreads }) => !isSearchingThreads,
+  render: ({ pathname }) => <EmailSidebarLink pathname={pathname} />,
 });
 t4ExtensionSlots.register("sidebar-section", {
   id: "t4.artifacts.library",
