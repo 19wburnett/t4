@@ -589,6 +589,17 @@ import {
   DecisionQueueRpcResolveInput,
 } from "./decisionQueue.ts";
 import {
+  TeamAddDutyInput,
+  TeamChat,
+  TeamEmployeeInput,
+  TeamError,
+  TeamHireInput,
+  TeamHireResult,
+  TeamOpenChatInput,
+  TeamSetPausedInput,
+  TeamUpdateInput,
+} from "./team.ts";
+import {
   WebsiteAccessRpcError,
   WebsiteGrant,
   WebsiteGrantAddInput,
@@ -825,6 +836,12 @@ export const WS_METHODS = {
   companyBrainConnect: "companyBrain.connect",
   companyBrainSync: "companyBrain.sync",
   companyBrainDisconnect: "companyBrain.disconnect",
+  teamHire: "team.hire",
+  teamOpenChat: "team.openChat",
+  teamUpdate: "team.update",
+  teamAddDuty: "team.addDuty",
+  teamSetPaused: "team.setPaused",
+  teamLetGo: "team.letGo",
   artifactsList: "artifacts.list",
   artifactsGet: "artifacts.get",
   artifactsChanges: "artifacts.changes",
@@ -1768,6 +1785,44 @@ const WsCompanyBrainDisconnectRpc = Rpc.make(WS_METHODS.companyBrainDisconnect, 
   payload: CompanyBrainProjectInput,
   success: CompanyBrainSource,
   error: companyBrainErrors,
+});
+
+const teamErrors = Schema.Union([TeamError, EnvironmentAuthorizationError]);
+
+const WsTeamHireRpc = Rpc.make(WS_METHODS.teamHire, {
+  payload: TeamHireInput,
+  success: TeamHireResult,
+  error: teamErrors,
+});
+
+const WsTeamOpenChatRpc = Rpc.make(WS_METHODS.teamOpenChat, {
+  payload: TeamOpenChatInput,
+  success: TeamChat,
+  error: teamErrors,
+});
+
+const WsTeamUpdateRpc = Rpc.make(WS_METHODS.teamUpdate, {
+  payload: TeamUpdateInput,
+  success: CompanyBrainRecord,
+  error: teamErrors,
+});
+
+const WsTeamAddDutyRpc = Rpc.make(WS_METHODS.teamAddDuty, {
+  payload: TeamAddDutyInput,
+  success: Schema.Struct({}),
+  error: teamErrors,
+});
+
+const WsTeamSetPausedRpc = Rpc.make(WS_METHODS.teamSetPaused, {
+  payload: TeamSetPausedInput,
+  success: Schema.Struct({}),
+  error: teamErrors,
+});
+
+const WsTeamLetGoRpc = Rpc.make(WS_METHODS.teamLetGo, {
+  payload: TeamEmployeeInput,
+  success: Schema.Struct({}),
+  error: teamErrors,
 });
 
 const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
@@ -3522,6 +3577,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsCompanyBrainConnectRpc,
   WsCompanyBrainSyncRpc,
   WsCompanyBrainDisconnectRpc,
+  WsTeamHireRpc,
+  WsTeamOpenChatRpc,
+  WsTeamUpdateRpc,
+  WsTeamAddDutyRpc,
+  WsTeamSetPausedRpc,
+  WsTeamLetGoRpc,
   WsArtifactsListRpc,
   WsArtifactsGetRpc,
   WsArtifactsChangesRpc,

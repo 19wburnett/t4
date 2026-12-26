@@ -5,8 +5,10 @@ import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
 
+import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as Connectors from "../../../connectors/Connectors.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 import * as ConnectorGuard from "../../../t4/connectors/ConnectorGuard.ts";
 import * as ThreadNotices from "../../../t4/ThreadNotices.ts";
@@ -19,6 +21,8 @@ const shared = {
     McpInvocationContext.McpInvocationContext,
     ThreadManagementService.ThreadManagementService,
     ProviderInstanceRegistry.ProviderInstanceRegistry,
+    CompanyBrain.CompanyBrain,
+    ProjectService.ProjectService,
     Connectors.Connectors,
     ConnectorGuard.ConnectorGuard,
     ThreadNotices.ThreadNotices,

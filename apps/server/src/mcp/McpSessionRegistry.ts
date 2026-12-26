@@ -22,6 +22,7 @@ export interface McpCredentialRequest {
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
   readonly subagent?: boolean;
+  readonly employee?: boolean;
 }
 
 export interface McpIssuedCredential {
@@ -140,6 +141,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerSessionId,
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
+          ...(request.employee === true ? { employee: true } : {}),
         },
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([

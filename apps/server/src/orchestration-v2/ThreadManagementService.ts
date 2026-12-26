@@ -101,6 +101,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
+import { isEmployeeChatId } from "@t3tools/shared/companyTeam";
 import { routineSpan } from "@t3tools/shared/observability";
 import {
   AuthOrchestrationOperateScope,
@@ -133,9 +134,16 @@ export function withCreationProvenance(
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
         memberId: _memberId,
+        bot,
         ...rest
       } = command;
-      return { ...rest, ...creation, ...companyFieldsOf({ memberId }) };
+      return {
+        ...rest,
+        ...creation,
+        ...companyFieldsOf({ memberId }),
+        // T4: an AI employee works as the owner, so a teammate cannot start a chat as one.
+        ...(bot === undefined || memberId !== undefined ? {} : { bot }),
+      };
     }
     case "thread.fork": {
       const { memberId: _memberId, ...rest } = command;
@@ -181,6 +189,11 @@ export const assertMemberMayChange = Effect.fn("ThreadManagement.assertMemberMay
     const shell = yield* getThreadShell(threadId).pipe(
       Effect.mapError(() => memberDenied("Could not check who started this thread.")),
     );
+    if (shell === null && isEmployeeChatId(threadId)) {
+      return yield* memberDenied(
+        "Teammates can't start an AI employee's chat. Ask the owner or an admin.",
+      );
+    }
     if (shell !== null && shell.memberId !== memberId) {
       return yield* memberDenied(
         "Only the teammate who started this thread can change it. Fork it to continue on your own.",
@@ -189,9 +202,16 @@ export const assertMemberMayChange = Effect.fn("ThreadManagement.assertMemberMay
   }
 });
 
-/** The existing threads a member's command would change. */
+/** The threads a member's command would start or change. Reading the source of a fork is neither. */
 export function memberCommandThreadIds(command: OrchestrationV2Command): ReadonlyArray<ThreadId> {
-  return command.type === "thread.fork" ? [] : existingThreadIdsForCommand(command);
+  switch (command.type) {
+    case "thread.create":
+      return [command.threadId];
+    case "thread.fork":
+      return [command.targetThreadId];
+    default:
+      return existingThreadIdsForCommand(command);
+  }
 }
 
 function existingThreadIdsForCommand(

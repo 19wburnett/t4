@@ -727,6 +727,11 @@ export interface ProjectionRecordFilter {
   /** Only the provider turn whose token usage was updated last. */
   readonly latestProviderTurnUsageOnly?: true;
   readonly runtimeRequestStatuses?: ReadonlyArray<OrchestrationV2RuntimeRequest["status"]>;
+  /**
+   * T4: the decisions it keeps for the owner, which are left out otherwise. They can wait for days
+   * and must not hold up a resume, a steer or anything else that waits for the agent's own requests.
+   */
+  readonly keptRequestsOnly?: true;
   readonly contextTransferStatuses?: ReadonlyArray<OrchestrationV2ContextTransfer["status"]>;
   readonly subagentIds?: ReadonlyArray<NodeId>;
   readonly subagentRunIds?: ReadonlyArray<RunId>;
@@ -2503,6 +2508,8 @@ function pendingRuntimeRequestSummary(
     kind: request.kind,
     createdAt: request.createdAt,
     blocking: request.responseCapability.type !== "message",
+    // T4 posts these for a decision that waits for the owner, so no other agent can answer one.
+    ...(request.kind === "dynamic_tool_call" ? { userOnly: true } : {}),
   };
 }
 
@@ -6794,6 +6801,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             FROM orchestration_v2_projection_runtime_requests
             WHERE thread_id = ${threadId}
               ${filter?.runtimeRequestStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runtimeRequestStatuses)}))`}
+              AND ${filter?.keptRequestsOnly === true ? sql`kind = 'dynamic_tool_call'` : sql`kind <> 'dynamic_tool_call'`}
             ORDER BY created_at ASC, runtime_request_id ASC
           `
               : sql<PayloadRow>`
@@ -6802,6 +6810,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND (status IN ('pending','waiting')
                 OR node_id IN (SELECT value FROM json_each(${cohortNodeIds}))
                 OR provider_turn_id IN (SELECT value FROM json_each(${cohortProviderTurnIds})))
+              AND kind <> 'dynamic_tool_call'
             ORDER BY created_at ASC, runtime_request_id ASC
           `,
           (fields !== undefined && !fields.includes("messages")) ||
@@ -7655,6 +7664,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND NOT EXISTS (
               SELECT 1 FROM orchestration_v2_projection_runtime_requests request
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+                AND request.kind <> 'dynamic_tool_call'
             )`
             }
           ORDER BY t.thread_id
@@ -13229,7 +13239,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id
                   AND request.status = 'pending'
-                ORDER BY (request.kind = 'user_input') ASC,
+                -- T4 keeps a decision for the owner open for days, so it never hides what an
+                -- agent asks now.
+                ORDER BY
+                  CASE request.kind
+                    WHEN 'dynamic_tool_call' THEN 2 WHEN 'user_input' THEN 1 ELSE 0
+                  END ASC,
                   request.created_at DESC, request.runtime_request_id DESC
                 LIMIT 1
               ) AS pending_request_payload_json,
@@ -13957,6 +13972,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 yield* decodeRuntimeRequestPayload(row.pending_request_payload_json),
               )
             : null;
+        const keptRequest =
+          pendingRuntimeRequest?.kind === "dynamic_tool_call" ? pendingRuntimeRequest : null;
+        if (keptRequest !== null) pendingRuntimeRequest = null;
         if (
           (pendingRuntimeRequest === null || pendingRuntimeRequest.kind === "user_input") &&
           waitingCards.length > 0
@@ -13976,6 +13994,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             pendingRuntimeRequest = waitingCard;
           }
         }
+        pendingRuntimeRequest ??= keptRequest;
         let terminalFailureItem =
           row.terminal_failure_payload_json === null
             ? null

@@ -21,6 +21,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
+import { useTeam } from "../team/useTeam";
 import { toastManager } from "../ui/toast";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import { useManagedPolicy } from "~/state/managedPolicy";
@@ -59,7 +60,13 @@ export function CompanyRoutinesSection(props: {
     EMPTY_SERVER_PROVIDERS;
   const [busy, setBusy] = useState(false);
 
-  const tasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.projectId === props.projectId);
+  // An AI employee's duties are in their own panel. Those of nobody on the team would be nowhere.
+  const team = useTeam([[{ environmentId: props.environmentId, projectId: props.projectId }]]);
+  const tasks = (tasksQuery.data?.tasks ?? []).filter(
+    ({ id, projectId }) =>
+      projectId === props.projectId &&
+      !team.some(({ duties }) => duties.some((duty) => duty.id === id)),
+  );
   const permitted = () => readEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
 
   const add = async (preset: CompanyRoutinePreset) => {

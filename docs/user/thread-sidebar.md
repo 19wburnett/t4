@@ -82,10 +82,10 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 
 ## See what needs you
 
-**Needs you**, at the bottom of the sidebar or in the command palette, lists
-threads from every project and agent that are waiting on you: approvals,
-questions, guest requests, ready plans, failures, and work that finished since
-you last opened the thread. Finished and failed threads leave the list when you
+**Needs you** shows in the sidebar while something waits for you, and is always in
+the command palette. It lists threads from every project and agent that are
+waiting on you: approvals, questions, guest requests, ready plans, failures, and
+work that finished since you last opened the thread. Finished and failed threads leave the list when you
 open them; the others leave once you answer.
 It also lists each company's outbox drafts that still need you to send them.
 

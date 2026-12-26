@@ -3,7 +3,6 @@ import * as Schema from "effect/Schema";
 
 import { readLocalStorageValue, writeLocalStorageValue } from "~/hooks/useLocalStorage";
 import { resolveSidebarProjectScope, type SidebarProjectSnapshot } from "./sidebarProjectGrouping";
-import { rememberLastCompany } from "./components/companyHub/lastCompany";
 
 const ACTIVE_COMPANY_KEY = "t3code:company-workspace:active";
 const ActiveCompanyKeySchema = Schema.NullOr(Schema.String);
@@ -187,9 +186,6 @@ const useCompanyWorkspaceStore = create<CompanyWorkspaceStoreState>((set) => ({
   activeCompanyKey: readLocalStorageValue(ACTIVE_COMPANY_KEY, null, ActiveCompanyKeySchema),
   setActiveCompanyKey: (key) => {
     writeLocalStorageValue(ACTIVE_COMPANY_KEY, key, null, ActiveCompanyKeySchema);
-    if (key !== null) {
-      rememberLastCompany(key);
-    }
     set({ activeCompanyKey: key });
   },
 }));

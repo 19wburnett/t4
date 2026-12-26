@@ -2771,6 +2771,7 @@
   "cc49f30722bb861a": "Transkrypcja głosowa nie obsługuje żadnego z Twoich języków.",
   "48660c6ed5220a17": ["Transkrypcja głosowa wymaga obsługiwanego urządzenia z ", ["platform"], " lub nowszym."],
   "71c5c59d780cc21a": "Transkrypcja głosowa nie powiodła się.",
+  "ce17b93b507738ae": "Czeka na Twoją zgodę",
   "d5c3087874b4aaba": "Nie udało się wysłać odpowiedzi",
   "a39bd5adbd093b60": "Potrzebuje Ciebie",
   "b309ef79a47395cb": "Dlaczego, w jednym zdaniu. Towarzyszy dowolnej odpowiedzi, którą wybierzesz.",
@@ -7677,6 +7678,8 @@
   "6cd19936ba9f9f89": "Ponów dyktowanie",
   "136e886dfbe5951a": "Rejestrator głosu nie jest gotowy. Spróbuj ponownie.",
   "8aa3e3ac3bbc5255": "Zaktualizuj T3 Code, aby transkrybować na środowisku.",
+  "ea93b19ccc9ec9e2": ["Czeka na Twoją zgodę · ", ["label"], " · ", ["count"]],
+  "c2b3f29232e02e19": ["Czeka na Twoją zgodę · ", ["count"]],
   "60fbd9ca94b40a70": ["Powód dla ", ["title"]],
   "15cf3d003cde7ed7": [{ "i": 1, "v": "v" }, " wymaga podania powodu."],
   "9de4e24c9273b496": "To połączenie może odczytywać uruchomienia, ale nie może na nie odpowiadać.",
@@ -8652,7 +8655,6 @@
   "bac62ec12d456c64": "Uruchamiaj z każdą sesją",
   "18865b1ff5d8d40d": "W przeciwnym razie agenci uruchamiają go przy pierwszym użyciu jednego z jego narzędzi. Włącz dla serwera, który obserwuje pliki lub otwiera port.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
-  "63f6e4e0e59a71e5": "Decision Queue",
   "b3b64259d6648e1d": "Decline",
   "d887c8607153a979": "This Firefox profile has a primary password. Remove it in Firefox settings, import, then set it again.",
   "867395e2ec901675": "You",
@@ -8674,7 +8676,5 @@
   "e288db9d94f096a6": "Waiting for your approval in Muse",
   "7f19ea158edf682e": "Muse bridge token",
   "56ed97e8245754e9": "Copy your token now. It is shown once.",
-  "e46ec2036b8dd2a4": "the agent",
-  "b7b5e743cb1b9c18": ["Decision Queue · ", ["label"], " · ", ["count"]],
-  "03f4a885957151b3": ["Decision Queue · ", ["count"]]
+  "e46ec2036b8dd2a4": "the agent"
 }

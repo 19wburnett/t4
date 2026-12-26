@@ -558,6 +558,9 @@ export function applyOrchestrationV2ProjectionEvent(
         ),
       };
     case "runtime-request.updated":
+      // T4: a decision it keeps for the owner. Lists show it and the server leaves it out here,
+      // because it holds up nothing in the thread.
+      if (event.payload.kind === "dynamic_tool_call") return base;
       return { ...base, runtimeRequests: upsertEntity(base.runtimeRequests, event.payload) };
     case "message.updated":
       return { ...base, messages: upsertEntity(base.messages, event.payload) };

@@ -9,6 +9,7 @@ import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { CheckIcon, InboxIcon, LockIcon, ShieldAlertIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { ensureLocalApi } from "~/localApi";
 import { ApprovalText } from "../chat/ApprovalText";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -57,6 +58,9 @@ const STATUS_BADGE_VARIANTS: Record<
   executed: "success",
 };
 
+/** A list this short is quicker to read than to filter. */
+const READ_WITHOUT_FILTERS = 6;
+
 const ALL_DECISION_KINDS: ReadonlyArray<DecisionKind> = [
   "agent-reply-review",
   "website-action",
@@ -104,6 +108,9 @@ export function DecisionQueuePanel({
   });
 
   const groups = groupDecisions(visibleDecisions, groupBy, companyLabels, resolveMessage);
+  const isLong =
+    decisions.filter((item) => includeResolved || item.status === "pending").length >
+    READ_WITHOUT_FILTERS;
 
   const hasActiveFilters =
     companyFilter !== ALL_FILTER_VALUE ||
@@ -122,12 +129,21 @@ export function DecisionQueuePanel({
   function handleResolveClick(item: DecisionItem, resolution: DecisionResolution) {
     const rawNote = notesById[item.id] ?? "";
     const trimmed = rawNote.trim();
-    void onResolve({
+    return onResolve({
       decisionId: item.id,
       resolution,
       decisionNote: trimmed.length > 0 ? trimmed : null,
       expectedPayloadHash: item.payloadHash,
     });
+  }
+
+  /** Each is on this page in full, and each is answered by itself, so one that fails stops no other. */
+  async function approveAll(items: ReadonlyArray<DecisionItem>) {
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      gt`Approve all ${{ count: items.length }}? They are done right away.`,
+    );
+    if (!confirmed) return;
+    for (const item of items) await handleResolveClick(item, "approved");
   }
 
   function handleResetFilters() {
@@ -141,12 +157,10 @@ export function DecisionQueuePanel({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h2 id="t4-decision-queue-heading" className="text-base font-semibold text-foreground">
-            <T>Decision Queue</T>
+            <T>Waiting for your OK</T>
           </h2>
           <Badge size="sm" variant={pendingCount > 0 ? "warning" : "secondary"}>
-            <T>
-              <Var>{pendingCount}</Var> pending
-            </T>
+            {pendingCount}
           </Badge>
           {quarantinedCount > 0 ? (
             <Badge size="sm" variant="error">
@@ -170,120 +184,126 @@ export function DecisionQueuePanel({
         </div>
       </header>
 
-      <div
-        aria-label={gt`Decision Queue filters`}
-        className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card/50 p-3"
-        role="region"
-      >
-        <div className="flex min-w-36 flex-col gap-1">
-          <Label htmlFor="dq-filter-company">
-            <T>Company</T>
-          </Label>
-          <Select
-            value={companyFilter}
-            onValueChange={(value) => setCompanyFilter(value ?? ALL_FILTER_VALUE)}
-          >
-            <SelectTrigger aria-label={gt`Filter by company`} id="dq-filter-company" size="compact">
-              <SelectValue>
-                {companyFilter === ALL_FILTER_VALUE
-                  ? gt`All companies`
-                  : companyLabelForKey(companyFilter, companyLabels, resolveMessage)}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value={ALL_FILTER_VALUE}>
-                <T>All companies</T>
-              </SelectItem>
-              {companies.map((company) => (
-                <SelectItem key={company.key} value={company.key}>
-                  {company.label}
+      {isLong || hasActiveFilters ? (
+        <div
+          aria-label={gt`Decision Queue filters`}
+          className="flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card/50 p-3"
+          role="region"
+        >
+          <div className="flex min-w-36 flex-col gap-1">
+            <Label htmlFor="dq-filter-company">
+              <T>Company</T>
+            </Label>
+            <Select
+              value={companyFilter}
+              onValueChange={(value) => setCompanyFilter(value ?? ALL_FILTER_VALUE)}
+            >
+              <SelectTrigger
+                aria-label={gt`Filter by company`}
+                id="dq-filter-company"
+                size="compact"
+              >
+                <SelectValue>
+                  {companyFilter === ALL_FILTER_VALUE
+                    ? gt`All companies`
+                    : companyLabelForKey(companyFilter, companyLabels, resolveMessage)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value={ALL_FILTER_VALUE}>
+                  <T>All companies</T>
                 </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
+                {companies.map((company) => (
+                  <SelectItem key={company.key} value={company.key}>
+                    {company.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
 
-        <div className="flex min-w-40 flex-col gap-1">
-          <Label htmlFor="dq-filter-kind">
-            <T>Kind</T>
-          </Label>
-          <Select
-            value={kindFilter}
-            onValueChange={(value) => setKindFilter(value ?? ALL_FILTER_VALUE)}
-          >
-            <SelectTrigger aria-label={gt`Filter by kind`} id="dq-filter-kind" size="compact">
-              <SelectValue>
-                {kindFilter === ALL_FILTER_VALUE
-                  ? gt`All kinds`
-                  : resolveMessage(DECISION_KIND_LABELS[kindFilter as DecisionKind])}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value={ALL_FILTER_VALUE}>
-                <T>All kinds</T>
-              </SelectItem>
-              {ALL_DECISION_KINDS.map((kind) => (
-                <SelectItem key={kind} value={kind}>
-                  {resolveMessage(DECISION_KIND_LABELS[kind])}
+          <div className="flex min-w-40 flex-col gap-1">
+            <Label htmlFor="dq-filter-kind">
+              <T>Kind</T>
+            </Label>
+            <Select
+              value={kindFilter}
+              onValueChange={(value) => setKindFilter(value ?? ALL_FILTER_VALUE)}
+            >
+              <SelectTrigger aria-label={gt`Filter by kind`} id="dq-filter-kind" size="compact">
+                <SelectValue>
+                  {kindFilter === ALL_FILTER_VALUE
+                    ? gt`All kinds`
+                    : resolveMessage(DECISION_KIND_LABELS[kindFilter as DecisionKind])}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value={ALL_FILTER_VALUE}>
+                  <T>All kinds</T>
                 </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
+                {ALL_DECISION_KINDS.map((kind) => (
+                  <SelectItem key={kind} value={kind}>
+                    {resolveMessage(DECISION_KIND_LABELS[kind])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
 
-        <div className="flex min-w-36 flex-col gap-1">
-          <Label htmlFor="dq-filter-agent">
-            <T>Agent</T>
-          </Label>
-          <Select
-            value={agentFilter}
-            onValueChange={(value) => setAgentFilter(value ?? ALL_FILTER_VALUE)}
-          >
-            <SelectTrigger aria-label={gt`Filter by agent`} id="dq-filter-agent" size="compact">
-              <SelectValue>
-                {agentFilter === ALL_FILTER_VALUE ? gt`All agents` : agentFilter}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value={ALL_FILTER_VALUE}>
-                <T>All agents</T>
-              </SelectItem>
-              {agents.map((agent) => (
-                <SelectItem key={agent} value={agent}>
-                  {agent}
+          <div className="flex min-w-36 flex-col gap-1">
+            <Label htmlFor="dq-filter-agent">
+              <T>Agent</T>
+            </Label>
+            <Select
+              value={agentFilter}
+              onValueChange={(value) => setAgentFilter(value ?? ALL_FILTER_VALUE)}
+            >
+              <SelectTrigger aria-label={gt`Filter by agent`} id="dq-filter-agent" size="compact">
+                <SelectValue>
+                  {agentFilter === ALL_FILTER_VALUE ? gt`All agents` : agentFilter}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value={ALL_FILTER_VALUE}>
+                  <T>All agents</T>
                 </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
+                {agents.map((agent) => (
+                  <SelectItem key={agent} value={agent}>
+                    {agent}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
 
-        <div className="flex min-w-32 flex-col gap-1">
-          <Label htmlFor="dq-group-by">
-            <T>Group by</T>
-          </Label>
-          <Select
-            value={groupBy}
-            onValueChange={(value) => setGroupBy((value as DecisionGroupBy | null) ?? "company")}
-          >
-            <SelectTrigger aria-label={gt`Group decisions by`} id="dq-group-by" size="compact">
-              <SelectValue>{selectedGroupLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {GROUP_BY_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {resolveMessage(option.label)}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
+          <div className="flex min-w-32 flex-col gap-1">
+            <Label htmlFor="dq-group-by">
+              <T>Group by</T>
+            </Label>
+            <Select
+              value={groupBy}
+              onValueChange={(value) => setGroupBy((value as DecisionGroupBy | null) ?? "company")}
+            >
+              <SelectTrigger aria-label={gt`Group decisions by`} id="dq-group-by" size="compact">
+                <SelectValue>{selectedGroupLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {GROUP_BY_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {resolveMessage(option.label)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
 
-        {hasActiveFilters ? (
-          <Button size="xs" variant="ghost" onClick={handleResetFilters}>
-            <T>Reset filters</T>
-          </Button>
-        ) : null}
-      </div>
+          {hasActiveFilters ? (
+            <Button size="xs" variant="ghost" onClick={handleResetFilters}>
+              <T>Reset filters</T>
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {groups.length === 0 ? (
         <Empty size="compact">
@@ -292,13 +312,15 @@ export function DecisionQueuePanel({
               <InboxIcon aria-hidden />
             </EmptyMedia>
             <EmptyTitle>
-              <T>No decisions waiting</T>
+              <T>Nothing waits for your OK</T>
             </EmptyTitle>
             <EmptyDescription>
               {hasActiveFilters ? (
                 <T>No decisions match the active filters.</T>
               ) : (
-                <T>Sensitive actions and held Owner Review replies will appear here.</T>
+                <T>
+                  When an agent wants to reach someone or change something for you, it asks here.
+                </T>
               )}
             </EmptyDescription>
           </EmptyHeader>
@@ -307,6 +329,7 @@ export function DecisionQueuePanel({
         <div className="flex flex-col gap-5">
           {groups.map((group) => {
             const headingId = `dq-group-${groupBy}-${group.key}`;
+            const pending = group.items.filter(({ status }) => status === "pending");
             return (
               <section
                 key={group.key}
@@ -323,6 +346,17 @@ export function DecisionQueuePanel({
                   <Badge size="sm" variant="secondary">
                     {group.items.length}
                   </Badge>
+                  {pending.length > 1 ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={pending.some(({ id }) => busyDecisionIds?.has(id))}
+                      onClick={() => void approveAll(pending)}
+                    >
+                      <CheckIcon aria-hidden />
+                      {gt`Approve all ${{ count: pending.length }}`}
+                    </Button>
+                  ) : null}
                 </div>
 
                 <div className="flex flex-col gap-3">
@@ -351,12 +385,11 @@ export function DecisionQueuePanel({
                               <span className="text-sm font-medium text-foreground">
                                 {item.summary}
                               </span>
-                              <Badge size="sm" variant={STATUS_BADGE_VARIANTS[item.status]}>
-                                {resolveMessage(DECISION_STATUS_LABELS[item.status])}
-                              </Badge>
-                              <Badge size="sm" variant="outline">
-                                {resolveMessage(DECISION_KIND_LABELS[item.kind])}
-                              </Badge>
+                              {item.status === "pending" ? null : (
+                                <Badge size="sm" variant={STATUS_BADGE_VARIANTS[item.status]}>
+                                  {resolveMessage(DECISION_STATUS_LABELS[item.status])}
+                                </Badge>
+                              )}
                               {isHeldReply ? (
                                 <Badge size="sm" variant="warning">
                                   <LockIcon aria-hidden />
@@ -364,46 +397,23 @@ export function DecisionQueuePanel({
                                 </Badge>
                               ) : null}
                             </div>
-                            <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                              <div className="flex items-center gap-1">
-                                <dt className="font-medium text-foreground/80">
-                                  <T>Actor:</T>
-                                </dt>
-                                <dd>{item.actorAgent}</dd>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <dt className="font-medium text-foreground/80">
-                                  <T>Target:</T>
-                                </dt>
-                                <dd>
-                                  {item.targetLabel} ({item.targetKind})
-                                </dd>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <dt className="font-medium text-foreground/80">
-                                  <T>Scope:</T>
-                                </dt>
-                                <dd>{companyName}</dd>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                <dt className="font-medium text-foreground/80">
-                                  <T>Hash:</T>
-                                </dt>
-                                <dd className="font-mono">{item.payloadHash.slice(0, 12)}</dd>
-                              </div>
-                            </dl>
+                            <p dir="auto" className="text-xs text-muted-foreground">
+                              {[item.actorAgent, companyName].join(" · ")}
+                            </p>
                           </div>
                         </div>
 
                         <div className="flex flex-col gap-1.5">
-                          <p className="text-xs font-medium text-muted-foreground">
-                            <T>
-                              Proposed action:{" "}
-                              <span className="font-normal text-foreground">
-                                <Var>{item.proposedAction}</Var>
-                              </span>
-                            </T>
-                          </p>
+                          {item.proposedAction === item.summary ? null : (
+                            <p className="text-xs font-medium text-muted-foreground">
+                              <T>
+                                Proposed action:{" "}
+                                <span className="font-normal text-foreground">
+                                  <Var>{item.proposedAction}</Var>
+                                </span>
+                              </T>
+                            </p>
+                          )}
                           <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/40 p-2.5">
                             <ApprovalText
                               text={item.payloadPreview}
@@ -449,13 +459,12 @@ export function DecisionQueuePanel({
                           <div className="flex flex-col gap-2 border-t border-border pt-3">
                             <div className="flex flex-col gap-1">
                               <Label htmlFor={noteInputId}>
-                                <T>Decision note (optional)</T>
+                                <T>Note to them (optional)</T>
                               </Label>
                               <Textarea
                                 disabled={isBusy}
                                 id={noteInputId}
-                                placeholder={gt`Add context for approval or reason for declining...`}
-                                rows={2}
+                                rows={1}
                                 size="sm"
                                 value={noteValue}
                                 onChange={(event) => handleNoteChange(item.id, event.target.value)}
@@ -466,7 +475,7 @@ export function DecisionQueuePanel({
                                 disabled={isBusy}
                                 size="sm"
                                 variant="destructive-outline"
-                                onClick={() => handleResolveClick(item, "declined")}
+                                onClick={() => void handleResolveClick(item, "declined")}
                               >
                                 <XIcon aria-hidden />
                                 <T>Decline</T>
@@ -475,7 +484,7 @@ export function DecisionQueuePanel({
                                 disabled={isBusy}
                                 size="sm"
                                 variant="default"
-                                onClick={() => handleResolveClick(item, "approved")}
+                                onClick={() => void handleResolveClick(item, "approved")}
                               >
                                 <CheckIcon aria-hidden />
                                 <T>Approve</T>

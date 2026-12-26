@@ -1,4 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { Employee } from "@t3tools/client-runtime/state/team";
 import type {
   CompanyBrainFields,
   CompanyBrainRecordId,
@@ -13,7 +14,7 @@ import {
 } from "@t3tools/client-runtime/environment-access";
 
 import { configuredHostedAppUrl } from "../../hostedPairing";
-import { type Employee, textField } from "./companyTeam.logic";
+import { textField } from "./companyBrain.logic";
 
 /** Teammates are brain records too, so every machine that syncs the brain sees the same roster. */
 export const MEMBERS_COLLECTION = "members";
@@ -204,9 +205,9 @@ export function everyoneSummaries(input: {
     ),
     ...input.employees.map((employee) =>
       summarize(
-        `employee:${employee.recordId}`,
+        `employee:${employee.id}`,
         { kind: "employee", employee },
-        live.filter((thread) => threadEmployeeId(thread) === employee.recordId),
+        live.filter((thread) => threadEmployeeId(thread) === employee.id),
       ),
     ),
   ];

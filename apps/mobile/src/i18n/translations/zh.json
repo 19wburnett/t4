@@ -2756,6 +2756,7 @@
   "cc49f30722bb861a": "语音转写不支持你的任何语言。",
   "48660c6ed5220a17": ["语音转写需要搭载 ", ["platform"], " 或更高版本的受支持设备。"],
   "71c5c59d780cc21a": "语音转写失败。",
+  "ce17b93b507738ae": "等你同意",
   "d5c3087874b4aaba": "无法发送回答",
   "a39bd5adbd093b60": "等你处理",
   "b309ef79a47395cb": "用一句话说明理由。无论你选哪个回答，它都会一并附上。",
@@ -6225,6 +6226,8 @@
   "6cd19936ba9f9f89": "重试听写",
   "136e886dfbe5951a": "录音器尚未就绪。请重试。",
   "8aa3e3ac3bbc5255": "更新 T3 Code 以在环境上转写。",
+  "ea93b19ccc9ec9e2": ["等你同意 · ", ["label"], " · ", ["count"]],
+  "c2b3f29232e02e19": ["等你同意 · ", ["count"]],
   "60fbd9ca94b40a70": [["title"], " 的理由"],
   "15cf3d003cde7ed7": [{ "i": 1, "v": "v" }, "需要填写理由。"],
   "9de4e24c9273b496": "此连接可以查看运行，但无法回答。",
@@ -7099,7 +7102,6 @@
   "bac62ec12d456c64": "每次会话开始时启动",
   "18865b1ff5d8d40d": "否则，智能体会在首次使用其工具时启动它。对于需要监视文件或打开端口的服务器，请开启此项。",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
-  "63f6e4e0e59a71e5": "Decision Queue",
   "b3b64259d6648e1d": "Decline",
   "d887c8607153a979": "This Firefox profile has a primary password. Remove it in Firefox settings, import, then set it again.",
   "867395e2ec901675": "You",
@@ -7121,7 +7123,5 @@
   "e288db9d94f096a6": "Waiting for your approval in Muse",
   "7f19ea158edf682e": "Muse bridge token",
   "56ed97e8245754e9": "Copy your token now. It is shown once.",
-  "e46ec2036b8dd2a4": "the agent",
-  "b7b5e743cb1b9c18": ["Decision Queue · ", ["label"], " · ", ["count"]],
-  "03f4a885957151b3": ["Decision Queue · ", ["count"]]
+  "e46ec2036b8dd2a4": "the agent"
 }

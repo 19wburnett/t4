@@ -1,6 +1,7 @@
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { Employee } from "@t3tools/client-runtime/state/team";
 import { CompanyBrainRecordId } from "@t3tools/contracts/companyBrain";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -11,7 +12,6 @@ import {
   memberInviteUrl,
   personThreads,
 } from "./companyPeople.logic";
-import type { Employee } from "./companyTeam.logic";
 
 const environmentId = EnvironmentId.make("environment-test");
 
@@ -55,11 +55,13 @@ const samsComputer = EnvironmentId.make("environment-sams-computer");
 const credit = { members: [sam], machineOwners: new Map([[samsComputer as string, "sam"]]) };
 
 const marketer: Employee = {
-  recordId: CompanyBrainRecordId.make("marketer"),
+  environmentId,
+  projectId: ProjectId.make("company"),
+  id: CompanyBrainRecordId.make("marketer"),
   name: "Marketer",
   role: "Marketer",
-  provider: "claude",
-  providerLabel: "Claude",
+  provider: null,
+  paused: false,
 };
 
 describe("everyoneSummaries", () => {

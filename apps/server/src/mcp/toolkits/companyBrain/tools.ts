@@ -24,7 +24,9 @@ import * as Toolkit from "effect/ai/Toolkit";
 
 import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
+import * as Team from "../../../t4/team/Team.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 
@@ -36,6 +38,7 @@ const shared = {
     ThreadManagementService.ThreadManagementService,
     ProviderInstanceRegistry.ProviderInstanceRegistry,
     CompanyBrain.CompanyBrain,
+    ProjectService.ProjectService,
   ],
 };
 const projectId = Schema.optional(ProjectId).annotate({
@@ -138,7 +141,7 @@ export const TeamActivityTool = Tool.make("t3_team_activity", {
 const BotMessageTool = Tool.make("t3_bot_message", {
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies: [...shared.dependencies, OrchestratorMcpService.OrchestratorMcpService],
+  dependencies: [...shared.dependencies, OrchestratorMcpService.OrchestratorMcpService, Team.Team],
   description:
     'Message a teammate: another AI employee in company/agents/. They work on it in their own thread with their instructions, and their answer wakes this thread, so end your turn after sending. Find teammates with t3_brain_find, collection "agents". To follow up in their thread, use t3_thread_send with the returned childThreadId.',
   parameters: Schema.Struct({

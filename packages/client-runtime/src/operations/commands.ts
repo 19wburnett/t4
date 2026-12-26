@@ -24,7 +24,6 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
-  type OrchestrationV2ThreadBot,
   type ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
 import type {
@@ -202,7 +201,6 @@ interface StartThreadBootstrap {
     readonly createdAt: string;
     /** The group the new thread starts in. */
     readonly group?: ThreadGroup;
-    readonly bot?: OrchestrationV2ThreadBot;
   };
   /**
    * Avoids a round trip to fetch thread metadata when preparing a worktree for a loaded thread.
@@ -990,7 +988,6 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       ...(bootstrap?.attachedCodebaseProjectId === undefined
         ? {}
         : { attachedCodebaseProjectId: bootstrap.attachedCodebaseProjectId }),
-      ...(bootstrap?.bot === undefined ? {} : { bot: bootstrap.bot }),
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,

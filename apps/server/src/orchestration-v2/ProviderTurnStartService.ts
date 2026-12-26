@@ -68,6 +68,7 @@ import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
 } from "../workspace/restoreMissingWorktree.ts";
+import * as EmployeeBriefing from "../t4/team/EmployeeBriefing.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EventSink from "./EventSink.ts";
@@ -512,6 +513,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const employeeBriefing = yield* Effect.serviceOption(EmployeeBriefing.EmployeeBriefing);
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -2089,6 +2091,18 @@ export const layer: Layer.Layer<
             compactionMessageIds: compactionMessageIds(),
           });
       const turnContext = [
+        // T4: who an AI employee is. A resumed turn already knows, and a note would restart it. A
+        // slash command goes out without notes, so the next message brings it.
+        Option.isNone(employeeBriefing) || manualResume || noteContinuation || slashCommand
+          ? ""
+          : yield* employeeBriefing.value.forRun({
+              thread: projection.thread,
+              run,
+              session: providerThread.id,
+              nativeId: providerThread.nativeThreadRef?.nativeId ?? undefined,
+              duty: run.freshContext === true && message.scheduledTaskId !== undefined,
+              hosted: session.driver === "agentBridge",
+            }),
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
           ? SERVER_FAILURE_INTERRUPT_NOTE

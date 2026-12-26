@@ -20,6 +20,8 @@ import * as ConnectorsHandlers from "../mcp/toolkits/connectors/handlers.ts";
 import { ConnectorsToolkit } from "../mcp/toolkits/connectors/tools.ts";
 import * as DecisionQueueHandlers from "../mcp/toolkits/decisionQueue/handlers.ts";
 import { DecisionQueueToolkit } from "../mcp/toolkits/decisionQueue/tools.ts";
+import * as TeamHandlers from "../mcp/toolkits/team/handlers.ts";
+import { TeamToolkit } from "../mcp/toolkits/team/tools.ts";
 import * as WebsiteAccessHandlers from "../mcp/toolkits/websiteAccess/handlers.ts";
 import { WebsiteAccessToolkit } from "../mcp/toolkits/websiteAccess/tools.ts";
 
@@ -396,6 +398,27 @@ const companyBrainExtension = defineT4Extension({
   },
 });
 
+const teamExtension = defineT4Extension({
+  id: "t4.team",
+  name: "AI employees",
+  summary: "Hire a company's AI employees, and the memory each of them keeps.",
+  domain: "brain",
+  aliases: ["employee", "employees", "team", "hire", "memory", "remember"],
+  mcpToolkits: [
+    defineT4McpToolkit({
+      id: "t4.team.mcp",
+      name: "AI employees Toolkit",
+      domain: "brain",
+      summary: "Hire an AI employee, and change what one remembers.",
+      toolkit: TeamToolkit,
+      handlers: TeamHandlers.layer,
+    }),
+  ],
+  metadata: {
+    services: ["Team", "EmployeeBriefing"],
+  },
+});
+
 const websiteAccessExtension = defineT4Extension({
   id: "t4.website-access",
   name: "Website Access",
@@ -483,6 +506,7 @@ export const t4ExtensionRegistry = createT4ExtensionRegistry([
   companyChannelsExtension,
   connectorsExtension,
   companyBrainExtension,
+  teamExtension,
   websiteAccessExtension,
   decisionQueueExtension,
   artifactsExtension,

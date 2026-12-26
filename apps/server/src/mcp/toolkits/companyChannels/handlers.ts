@@ -1,13 +1,17 @@
 import type { CompanyChannelError } from "@t3tools/contracts/companyChannels";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { CompanyBrainCollectionId } from "@t3tools/contracts/companyBrain";
+import { TEAM_COLLECTION } from "@t3tools/shared/companyTeam";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import { resolveCompanyShell } from "../../../companyBrain/resolveCompanyProject.ts";
 import * as CompanyChannels from "../../../companyChannels/CompanyChannels.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
+import { callersWork } from "../../callersWork.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { loadCaller, resolveProjectId } from "../../threadAccess.ts";
 import { CompanyChannelsToolkit } from "./tools.ts";
@@ -52,6 +56,21 @@ export const callerLabel = Effect.fn("mcp.companyCallerLabel")(function* (
 ) {
   const client = caller.scope.client;
   if (caller.scope.thread === undefined) return client?.label ?? "Agent";
+  // An AI employee is known by name, also in a chat they started and on whatever provider.
+  const [employee] = yield* callersWork(caller).pipe(
+    Effect.map(({ employees }) => employees),
+    Effect.orElseSucceed(() => []),
+  );
+  if (employee !== undefined) {
+    const record = yield* (yield* CompanyBrain.CompanyBrain)
+      .readRecord({
+        projectId: employee.companyId,
+        collection: CompanyBrainCollectionId.make(TEAM_COLLECTION),
+        recordId: employee.id,
+      })
+      .pipe(Effect.orElseSucceed(() => null));
+    if (record !== null) return record.title;
+  }
   const instanceId = caller.scope.thread.providerInstanceId;
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const instance = (yield* registry.listInstances).find(

@@ -1,29 +1,114 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildEmployeePrompt } from "./companyTeam.ts";
+import {
+  changeMemory,
+  employeeChatId,
+  employeeProviderOf,
+  isEmployeeChatId,
+  MEMORY_MAX_CHARS,
+  readEmployeeFile,
+  writeEmployeeFile,
+} from "./companyTeam.ts";
 
-const closing =
-  "Read company/BRAIN.md and the records in company/ before you start, and save what you learn with t3_brain_save. Ask me before sending or publishing anything. Message a teammate with t3_bot_message when their role fits the work better.";
+const FILE = `# Instructions
 
-describe("buildEmployeePrompt", () => {
-  const employee = { name: "Sam", role: "SDR" };
+Chase subs for bids.
 
-  it("leads with the role, then the instructions, the work, and where to look", () => {
-    expect(
-      buildEmployeePrompt(employee, "# Instructions\n\nFind good leads.", "  Draft a sequence.  "),
-    ).toBe(
-      [
-        "You are Sam, our SDR.",
-        "# Instructions\n\nFind good leads.",
-        "Draft a sequence.",
-        closing,
-      ].join("\n\n"),
-    );
+## Tone
+
+Short and friendly.
+
+## Memory
+
+- Concrete subs get one extra day.
+* Never show one sub another's price.
+
+## Log
+
+- 2026-12-20 You: Hired.
+`;
+
+describe("an employee's file", () => {
+  it("keeps the owner's own headings in the job, apart from memory and log", () => {
+    expect(readEmployeeFile(FILE)).toEqual({
+      job: "Chase subs for bids.\n\n## Tone\n\nShort and friendly.",
+      memory: ["Concrete subs get one extra day.", "Never show one sub another's price."],
+    });
   });
 
-  it("skips the name when the employee is still named after the role", () => {
-    expect(buildEmployeePrompt({ ...employee, name: "SDR" }, "", "")).toBe(
-      ["You are our SDR.", closing].join("\n\n"),
+  it("changes memory or job without touching the rest", () => {
+    const remembered = writeEmployeeFile(FILE, { memory: ["Reminders stay short."] });
+    expect(readEmployeeFile(remembered)).toEqual({
+      job: "Chase subs for bids.\n\n## Tone\n\nShort and friendly.",
+      memory: ["Reminders stay short."],
+    });
+    expect(remembered).toContain("- 2026-12-20 You: Hired.");
+    expect(readEmployeeFile(writeEmployeeFile(remembered, { job: "Sell." }))).toEqual({
+      job: "Sell.",
+      memory: ["Reminders stay short."],
+    });
+  });
+
+  it("reads a record written before employees had a memory", () => {
+    expect(readEmployeeFile("# Instructions\n\nFind leads.\n")).toEqual({
+      job: "Find leads.",
+      memory: [],
+    });
+  });
+});
+
+describe("changeMemory", () => {
+  const memory = ["Concrete subs get one extra day.", "Reminders stay short."];
+
+  it("adds one line per fact and skips what it already knows", () => {
+    expect(
+      changeMemory(memory, {
+        remember: ["- Mark signs\n  the contracts.", "reminders stay short."],
+      }),
+    ).toEqual({ _tag: "changed", memory: [...memory, "Mark signs the contracts."] });
+  });
+
+  it("forgets by part of a line only when that names one line", () => {
+    expect(changeMemory(memory, { forget: ["concrete"] })).toEqual({
+      _tag: "changed",
+      memory: ["Reminders stay short."],
+    });
+    expect(changeMemory(memory, { forget: ["s"] })._tag).toBe("refused");
+    expect(changeMemory(memory, { forget: ["plumbers"] })._tag).toBe("refused");
+  });
+
+  it("asks for room instead of dropping old lines", () => {
+    const full = Array.from({ length: 13 }, (_, index) => `${index} ${"x".repeat(380)}`);
+    expect(full.join("\n").length).toBeLessThan(MEMORY_MAX_CHARS + 1);
+    expect(changeMemory(full, { remember: ["y".repeat(300)] })._tag).toBe("refused");
+    expect(changeMemory(full, { forget: [full[0]!], remember: ["y".repeat(300)] })._tag).toBe(
+      "changed",
     );
+  });
+});
+
+describe("employeeProviderOf", () => {
+  it("knows providers by name, by instance, and leaves an unnamed one to the default", () => {
+    expect(employeeProviderOf({ provider: "Claude", model: "opus" })).toMatchObject({
+      label: "Claude",
+      driverKind: "claudeAgent",
+      model: "opus",
+    });
+    expect(employeeProviderOf({ provider: "antigravity" })).toMatchObject({
+      instanceId: "antigravity",
+    });
+    expect(employeeProviderOf({ provider: "constructor" })).toMatchObject({
+      instanceId: "constructor",
+    });
+    expect(employeeProviderOf({})).toBeNull();
+  });
+});
+
+describe("employeeChatId", () => {
+  it("names one chat per employee, whatever the file is called", () => {
+    const id = employeeChatId("p:1", "Ana: sales");
+    expect(isEmployeeChatId(id)).toBe(true);
+    expect(id).not.toBe(employeeChatId("p", "1:Ana: sales"));
+    expect(id).not.toBe(employeeChatId("p:1", "Ana: sales", 2));
   });
 });

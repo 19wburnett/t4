@@ -2,7 +2,10 @@ import { type DecisionItem, DecisionItemId } from "@t3tools/contracts/decisionQu
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { render } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { DecisionQueuePanel } from "./DecisionQueuePanel";
 
 const DECISIONS: ReadonlyArray<DecisionItem> = [
@@ -80,7 +83,7 @@ describe("DecisionQueuePanel browser interactions", () => {
       />,
     );
 
-    await expect.element(page.getByText("2 pending")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Waiting for your OK" })).toBeVisible();
     await expect.element(page.getByText("Deploy v2.0.0")).not.toBeInTheDocument();
 
     const firstCard = page.getByRole("article", { name: "Reply to customer inquiry" });
@@ -90,7 +93,7 @@ describe("DecisionQueuePanel browser interactions", () => {
       .element(firstCard.getByText("Held reply text visible only to owner"))
       .toBeVisible();
 
-    const noteField = firstCard.getByRole("textbox", { name: "Decision note (optional)" });
+    const noteField = firstCard.getByRole("textbox", { name: "Note to them (optional)" });
     await userEvent.fill(noteField, "Looks good, ship it");
     await userEvent.click(firstCard.getByRole("button", { name: "Approve" }));
 
@@ -102,7 +105,7 @@ describe("DecisionQueuePanel browser interactions", () => {
     });
 
     const secondCard = page.getByRole("article", { name: "Send partner newsletter" });
-    const secondNote = secondCard.getByRole("textbox", { name: "Decision note (optional)" });
+    const secondNote = secondCard.getByRole("textbox", { name: "Note to them (optional)" });
     await userEvent.fill(secondNote, "Wait until Monday");
     await userEvent.click(secondCard.getByRole("button", { name: "Decline" }));
 
@@ -117,8 +120,31 @@ describe("DecisionQueuePanel browser interactions", () => {
     await expect.element(page.getByRole("article", { name: "Deploy v2.0.0" })).toBeVisible();
   });
 
+  it("approves everything a company waits for in one go, after asking", async () => {
+    const onResolve = vi.fn(async () => undefined);
+    await using _screen = await render(
+      <>
+        <DecisionQueuePanel
+          companyLabels={{ acme: "Acme Corp" }}
+          decisions={DECISIONS.map((decision) => ({ ...decision, companyId: "acme" }))}
+          onResolve={onResolve}
+        />
+        <ConfirmDialogHost />
+      </>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Approve all 2" }));
+    expect(onResolve).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Confirm" }));
+    await expect.poll(() => onResolve.mock.calls.length).toBe(2);
+    // The third was done long ago.
+    expect(onResolve.mock.calls).toMatchObject([
+      [{ decisionId: "dec-1", resolution: "approved", expectedPayloadHash: "1".repeat(64) }],
+      [{ decisionId: "dec-2", resolution: "approved", expectedPayloadHash: "2".repeat(64) }],
+    ]);
+  });
+
   it("renders the empty state when no decisions are waiting", async () => {
     await using _screen = await render(<DecisionQueuePanel decisions={[]} onResolve={vi.fn()} />);
-    await expect.element(page.getByText("No decisions waiting")).toBeVisible();
+    await expect.element(page.getByText("Nothing waits for your OK")).toBeVisible();
   });
 });

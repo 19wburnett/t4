@@ -217,8 +217,16 @@ function DecisionCard({
         </span>
       </div>
       <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
+        {decision.proposedAction === decision.summary ? null : (
+          <p dir="auto" className="text-foreground wrap-anywhere">
+            {decision.proposedAction}
+          </p>
+        )}
+        {decision.privateContent === undefined ? null : (
+          <p className="text-muted-foreground">{decision.payloadPreview}</p>
+        )}
         <ApprovalText
-          text={decision.payloadPreview}
+          text={decision.privateContent ?? decision.payloadPreview}
           label={decision.summary}
           className="max-h-96 font-sans text-muted-foreground"
         />

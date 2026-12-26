@@ -2768,6 +2768,7 @@
   "cc49f30722bb861a": "Rösttranskribering stöder inte något av dina språk.",
   "48660c6ed5220a17": ["Rösttranskribering kräver en enhet som stöds med ", ["platform"], " eller senare."],
   "71c5c59d780cc21a": "Rösttranskriberingen misslyckades.",
+  "ce17b93b507738ae": "Väntar på ditt OK",
   "d5c3087874b4aaba": "Kunde inte skicka svaret",
   "a39bd5adbd093b60": "Behöver dig",
   "b309ef79a47395cb": "Varför, i en mening. Det följer med vilket svar du än väljer.",
@@ -6926,6 +6927,8 @@
   "6cd19936ba9f9f89": "Försök diktera igen",
   "136e886dfbe5951a": "Röstinspelaren är inte redo. Försök igen.",
   "8aa3e3ac3bbc5255": "Uppdatera T3 Code för att transkribera i en miljö.",
+  "ea93b19ccc9ec9e2": ["Väntar på ditt OK · ", ["label"], " · ", ["count"]],
+  "c2b3f29232e02e19": ["Väntar på ditt OK · ", ["count"]],
   "60fbd9ca94b40a70": ["Skäl för ", ["title"]],
   "15cf3d003cde7ed7": [{ "i": 1, "v": "v" }, " kräver en anledning."],
   "9de4e24c9273b496": "Den här anslutningen kan läsa körningar men inte svara på dem.",
@@ -7800,7 +7803,6 @@
   "bac62ec12d456c64": "Starta med varje session",
   "18865b1ff5d8d40d": "Annars startar agenterna den första gången de använder ett av dess verktyg. Slå på det för en server som bevakar filer eller öppnar en port.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
-  "63f6e4e0e59a71e5": "Decision Queue",
   "b3b64259d6648e1d": "Decline",
   "d887c8607153a979": "This Firefox profile has a primary password. Remove it in Firefox settings, import, then set it again.",
   "867395e2ec901675": "You",
@@ -7822,7 +7824,5 @@
   "e288db9d94f096a6": "Waiting for your approval in Muse",
   "7f19ea158edf682e": "Muse bridge token",
   "56ed97e8245754e9": "Copy your token now. It is shown once.",
-  "e46ec2036b8dd2a4": "the agent",
-  "b7b5e743cb1b9c18": ["Decision Queue · ", ["label"], " · ", ["count"]],
-  "03f4a885957151b3": ["Decision Queue · ", ["count"]]
+  "e46ec2036b8dd2a4": "the agent"
 }

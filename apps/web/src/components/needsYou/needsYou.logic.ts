@@ -1,7 +1,10 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+
 import { resolveThreadStatusPill, type ThreadStatusPill } from "../Sidebar.logic";
 
 type NeedsYouThread = Parameters<typeof resolveThreadStatusPill>[0]["thread"] & {
   readonly archivedAt: string | null;
+  readonly settledOverride: EnvironmentThreadShell["settledOverride"];
   readonly updatedAt: string;
 };
 
@@ -28,19 +31,32 @@ const SECTION_TITLES: Record<NeedsYouSectionKey, string> = {
   finished: "Finished since you looked",
 };
 
-/** Threads an agent handed back to the user, across every project: longest waits first, newest finishes first. */
+/** What a thread waits for, as it is without requests that have a card of their own. */
+export type WithoutCards<T> = (
+  thread: T,
+) => Partial<Pick<NeedsYouThread, "hasPendingApprovals" | "pendingSubagentRequest">>;
+
+/**
+ * Threads an agent handed back to the user, across every project: longest waits first, newest
+ * finishes first.
+ */
 export function groupNeedsYou<T extends NeedsYouThread>(
   threads: ReadonlyArray<T>,
   lastVisitedAtOf: (thread: T) => string | null | undefined,
+  withoutCards: WithoutCards<T> = () => ({}),
 ): ReadonlyArray<NeedsYouSection<T>> {
   const sections = new Map<NeedsYouSectionKey, Array<{ thread: T; status: ThreadStatusPill }>>();
   for (const thread of threads) {
     if (thread.archivedAt !== null) continue;
     const status = resolveThreadStatusPill({
-      thread: { ...thread, lastVisitedAt: lastVisitedAtOf(thread) },
+      thread: {
+        ...thread,
+        lastVisitedAt: lastVisitedAtOf(thread),
+        ...withoutCards(thread),
+      },
     });
     const key = status ? SECTION_OF[status.label] : undefined;
-    if (!status || !key) continue;
+    if (!status || !key || (key !== "decide" && thread.settledOverride === "settled")) continue;
     const items = sections.get(key) ?? [];
     items.push({ thread, status });
     sections.set(key, items);
@@ -61,3 +77,22 @@ export function groupNeedsYou<T extends NeedsYouThread>(
     ];
   });
 }
+
+/** How many threads wait for the user. A subagent's request counts once, not again on its parent. */
+export const countNeedsYou = <
+  T extends NeedsYouThread &
+    Pick<EnvironmentThreadShell, "hasPendingApprovals" | "hasPendingUserInput">,
+>(
+  ...input: Parameters<typeof groupNeedsYou<T>>
+): number =>
+  groupNeedsYou(...input).flatMap(({ key, items }) =>
+    key === "finished"
+      ? []
+      : items.filter(
+          ({ thread }) =>
+            key === "failed" ||
+            thread.pendingSubagentRequest == null ||
+            thread.hasPendingApprovals ||
+            thread.hasPendingUserInput,
+        ),
+  ).length;

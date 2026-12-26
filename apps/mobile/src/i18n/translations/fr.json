@@ -299,7 +299,7 @@
   "537ec701af9e7cd6": "Copier le contenu",
   "25dc9ca4a6b85807": "Impossible d’afficher ce fichier",
   "0e209a6a9b297a7d": "Aperçu limité au premier 1 MB de ce fichier.",
-  "434e56cd74e98446": "Pause",
+  "434e56cd74e98446": "Mettre en pause",
   "da538f16f19de0d3": "Chargement…",
   "c8f628c10dd40f1c": "Lire",
   "55d6547d5a55c878": "Cet audio n’a pas pu être lu. Réessayez ou enregistrez-le pour l’ouvrir dans une autre app.",
@@ -2768,6 +2768,7 @@
   "cc49f30722bb861a": "La transcription vocale ne prend en charge aucune de vos langues.",
   "48660c6ed5220a17": ["La transcription vocale nécessite un appareil compatible avec ", ["platform"], " ou une version ultérieure."],
   "71c5c59d780cc21a": "La transcription vocale a échoué.",
+  "ce17b93b507738ae": "Attend votre accord",
   "d5c3087874b4aaba": "Impossible d’envoyer la réponse",
   "a39bd5adbd093b60": "Vous attendent",
   "b309ef79a47395cb": "Pourquoi, en une phrase. Elle accompagne la réponse que vous choisissez.",
@@ -7186,6 +7187,8 @@
   "6cd19936ba9f9f89": "Relancer la dictée",
   "136e886dfbe5951a": "L’enregistreur vocal n’est pas prêt. Réessayez.",
   "8aa3e3ac3bbc5255": "Mettez à jour T3 Code pour transcrire dans un environnement.",
+  "ea93b19ccc9ec9e2": ["Attend votre accord · ", ["label"], " · ", ["count"]],
+  "c2b3f29232e02e19": ["Attend votre accord · ", ["count"]],
   "60fbd9ca94b40a70": ["Raison pour ", ["title"]],
   "15cf3d003cde7ed7": [{ "i": 1, "v": "v" }, " nécessite une raison."],
   "9de4e24c9273b496": "Cette connexion peut lire les exécutions, mais pas y répondre.",
@@ -8060,7 +8063,6 @@
   "bac62ec12d456c64": "Démarrer à chaque session",
   "18865b1ff5d8d40d": "Sinon, les agents le démarrent à la première utilisation d’un de ses outils. Activez cette option pour un serveur qui surveille des fichiers ou ouvre un port.",
   "14d075f0554b44f9": ["What should we work on in ", ["project"], "?"],
-  "63f6e4e0e59a71e5": "Decision Queue",
   "b3b64259d6648e1d": "Decline",
   "d887c8607153a979": "This Firefox profile has a primary password. Remove it in Firefox settings, import, then set it again.",
   "867395e2ec901675": "You",
@@ -8082,7 +8084,5 @@
   "e288db9d94f096a6": "Waiting for your approval in Muse",
   "7f19ea158edf682e": "Muse bridge token",
   "56ed97e8245754e9": "Copy your token now. It is shown once.",
-  "e46ec2036b8dd2a4": "the agent",
-  "b7b5e743cb1b9c18": ["Decision Queue · ", ["label"], " · ", ["count"]],
-  "03f4a885957151b3": ["Decision Queue · ", ["count"]]
+  "e46ec2036b8dd2a4": "the agent"
 }

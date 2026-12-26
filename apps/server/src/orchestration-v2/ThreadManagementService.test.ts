@@ -158,7 +158,7 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
-    // Nor claim to be a teammate; the AI employee is the client's to name.
+    // Nor claim to be a teammate. Only the owner's own client may name the AI employee.
     memberId: "forged-member",
     bot: CompanyBrainRecordId.make("marketer"),
   };
@@ -179,7 +179,8 @@ it("stamps authoritative provenance on commands that create threads or messages"
     creationSource: "web",
     author: sam,
   });
-  expect(byMember).toMatchObject({ memberId: "sam", bot: "marketer" });
+  expect(byMember).toMatchObject({ memberId: "sam" });
+  expect(byMember).not.toHaveProperty("bot");
   const fork = ThreadManagementService.withCreationProvenance(
     {
       type: "thread.fork",
@@ -275,6 +276,9 @@ it.effect("lets a member change only the threads they started, and fork any", ()
     expect(yield* check("sam", ["thread:theirs"])).toBe("denied");
     expect(yield* check("sam", ["thread:owner"])).toBe("denied");
     expect(yield* check(undefined, ["thread:theirs", "thread:mine"])).toBe("allowed");
+    // T4: an AI employee's chat is known by its id, so a teammate may not claim one.
+    expect(yield* check("sam", ["employee:acme:bea:2"])).toBe("denied");
+    expect(yield* check(undefined, ["employee:acme:bea:2"])).toBe("allowed");
     expect(
       ThreadManagementService.memberCommandThreadIds({
         type: "thread.fork",
@@ -285,7 +289,7 @@ it.effect("lets a member change only the threads they started, and fork any", ()
         targetThreadId: ThreadId.make("thread:fork"),
         sourcePoint: { type: "latest_stable" },
       }),
-    ).toEqual([]);
+    ).toEqual(["thread:fork"]);
   }),
 );
 

@@ -502,7 +502,11 @@ it.effect.each([true, false])(
         direct: {
           instanceId,
           projectId: "personal",
-          companies: { get: () => Effect.succeed(null), change: () => Effect.void },
+          companies: {
+            get: () => Effect.succeed(null),
+            change: () => Effect.void,
+            onHeld: () => Effect.void,
+          },
           request: (_id, _text, task) =>
             Effect.sync(() => {
               sent.push(task);
@@ -569,7 +573,11 @@ it.effect("marks direct owner messages in a company thread as ownerDirect", () =
       direct: {
         instanceId,
         projectId: "personal",
-        companies: { get: () => Effect.succeed(null), change: () => Effect.void },
+        companies: {
+          get: () => Effect.succeed(null),
+          change: () => Effect.void,
+          onHeld: () => Effect.void,
+        },
         request: (_id, _text, task) =>
           Effect.sync(() => {
             sent.push(task);

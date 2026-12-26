@@ -97,8 +97,8 @@ function NitroEnvironmentDecisionQueueList(props: {
     <View layout={{ flexDirection: "column", gap: 8 }}>
       <Text fontSize={12} fontWeight="semibold" color={theme.muted}>
         {props.label
-          ? `${m(msg("Decision Queue"))} · ${props.label} · ${pending.length}`
-          : `${m(msg("Decision Queue"))} · ${pending.length}`}
+          ? `${m(msg("Waiting for your OK"))} · ${props.label} · ${pending.length}`
+          : `${m(msg("Waiting for your OK"))} · ${pending.length}`}
       </Text>
       {pending.map((item) => {
         const isBusy = busyId === item.id;
@@ -120,8 +120,8 @@ function NitroEnvironmentDecisionQueueList(props: {
               </Text>
             ) : null}
             {item.privateContent ? (
-              <Text fontSize={12} color={theme.muted} numberOfLines={4}>
-                {item.privateContent}
+              <Text fontSize={12} color={theme.muted} numberOfLines={0}>
+                {approvalPlainText(item.privateContent)}
               </Text>
             ) : null}
             <View layout={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>

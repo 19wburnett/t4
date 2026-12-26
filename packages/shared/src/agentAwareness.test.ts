@@ -158,6 +158,32 @@ describe("projectThreadAwarenessV2", () => {
     expect(finishedChild(false, 0)).toBeNull();
   });
 
+  it.each([
+    ["running", "running"],
+    ["completed", "waiting_for_approval"],
+    ["interrupted", "waiting_for_approval"],
+    ["failed", "failed"],
+  ] as const)("a decision T4 keeps never hides a chat that is %s", (status, phase) => {
+    const kept = {
+      id: RuntimeRequestId.make("t4:dec-1"),
+      kind: "dynamic_tool_call" as const,
+      createdAt: updatedAt,
+      userOnly: true,
+    };
+    const phaseOf = (input: Partial<Parameters<typeof projectThreadAwarenessV2>[0]>) =>
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({ status }),
+        ...input,
+      })?.phase;
+    expect(phaseOf({ thread: v2Thread({ status, pendingRuntimeRequest: kept }) })).toBe(phase);
+    // The same for one a chat it started for a task left behind.
+    expect(phaseOf({ pendingSubagentRequest: { requestId: kept.id, updatedAt, kept: true } })).toBe(
+      phase,
+    );
+  });
+
   it("still reports outcomes for threads stored with a null delegatedFrom", () => {
     expect(
       projectThreadAwarenessV2({

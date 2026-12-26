@@ -14,13 +14,18 @@ import * as MuseRoutes from "../muse/museRoutes.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
+import * as AgentRequests from "./AgentRequests.ts";
 import * as ArtifactFrameRoute from "./artifacts/artifactFrameRoute.ts";
 import * as ArtifactShareRoutes from "./artifacts/artifactShareRoutes.ts";
 import * as ArtifactShares from "./artifacts/ArtifactShares.ts";
 import * as ArtifactStore from "./artifacts/ArtifactStore.ts";
 import * as ConnectorGuard from "./connectors/ConnectorGuard.ts";
+import * as MuseReviews from "./MuseReviews.ts";
 import * as DecisionQueueStore from "./policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "./policy/PolicyKernelService.ts";
+import * as DutyAlerts from "./team/DutyAlerts.ts";
+import * as EmployeeBriefing from "./team/EmployeeBriefing.ts";
+import * as Team from "./team/Team.ts";
 import * as ThreadNotices from "./ThreadNotices.ts";
 import * as WebsiteAccessService from "./websiteAccess/WebsiteAccessService.ts";
 import * as WebsiteActionExecutor from "./websiteAccess/WebsiteActionExecutor.ts";
@@ -43,29 +48,27 @@ export const layerHostedSites = Layer.effectDiscard(
   }),
 );
 
+const layerPolicy = PolicyKernelService.layer.pipe(Layer.provide(DecisionQueueStore.layer));
+
+const layerNotices = ThreadNotices.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(ProjectionStore.layer, RuntimeLayer.layerEventSink, IdAllocator.layer),
+  ),
+);
+
 /** Shared by the Company hub (WebSocket), agents (/mcp) and Muse itself (/api/muse). */
 export const layerServices = CompanyChannels.layer.pipe(
   Layer.provide(MailTransport.layer),
   Layer.provideMerge(
     Layer.mergeAll(
       ArtifactShares.layer.pipe(Layer.provideMerge(ArtifactStore.layer)),
-      ConnectorGuard.layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Connectors.layer,
-            PolicyKernelService.layer.pipe(Layer.provide(DecisionQueueStore.layer)),
-            ThreadNotices.layer.pipe(
-              Layer.provide(
-                Layer.mergeAll(
-                  ProjectionStore.layer,
-                  RuntimeLayer.layerEventSink,
-                  IdAllocator.layer,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+      Team.layer.pipe(Layer.provide(Layer.merge(layerPolicy, layerNotices))),
+      Layer.mergeAll(
+        ConnectorGuard.layer,
+        MuseReviews.layer,
+        AgentRequests.layer,
+        DutyAlerts.layer,
+      ).pipe(Layer.provideMerge(Layer.mergeAll(Connectors.layer, layerPolicy, layerNotices))),
       WebsiteAccessService.layer.pipe(
         Layer.provide(WebsiteGrantStore.layer),
         Layer.provide(WebsiteActionExecutor.layerPreviewBroker),
@@ -75,4 +78,15 @@ export const layerServices = CompanyChannels.layer.pipe(
   Layer.provideMerge(MuseBridge.layer),
   Layer.provideMerge(CompanyBrain.layer),
   Layer.provideMerge(CompanyBrainSource.layer),
+);
+
+/**
+ * What an agent's run asks T4 for: the company's records, and who an AI employee is. The chat
+ * runtime looks these up as options, so without this layer it runs and says nothing about either.
+ */
+export const layerRunContext = EmployeeBriefing.layer.pipe(
+  Layer.provide(layerPolicy),
+  Layer.provideMerge(CompanyBrain.layer),
+  Layer.provide(ProjectionStore.layer),
+  Layer.provideMerge(RuntimeLayer.layerProjectService),
 );

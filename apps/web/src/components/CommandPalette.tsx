@@ -90,6 +90,7 @@ import {
   UserPlusIcon,
   LayersIcon,
   WorkflowIcon,
+  HandIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
@@ -2476,6 +2477,17 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
+  actionItems.push({
+    kind: "action",
+    value: "action:needs-you",
+    searchTerms: ["needs you", "waiting", "approve", "approval", "decision", "inbox", "questions"],
+    title: gt({ context: "page of threads waiting on the user" })`Needs you`,
+    icon: <HandIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/needs-you" });
+    },
+  });
+
   if (artifactsReachable) {
     actionItems.push({
       kind: "action",
@@ -2611,6 +2623,9 @@ function OpenCommandPaletteDialog(props: {
       value: "action:company-hub",
       searchTerms: [
         "company",
+        "team",
+        "hire",
+        "employees",
         "hub",
         "home",
         "brain",

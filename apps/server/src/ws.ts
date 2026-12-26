@@ -3893,11 +3893,7 @@ const layerWsRpc = (
               "orchestration_v2.project_id": input.projectId,
             }).pipe(
               Effect.andThen(
-                member.assertMayChange(
-                  input.threadId === undefined || input.reuseExistingThread !== true
-                    ? []
-                    : [input.threadId],
-                ),
+                member.assertMayChange(input.threadId === undefined ? [] : [input.threadId]),
               ),
               Effect.andThen(
                 startup
@@ -3935,7 +3931,9 @@ const layerWsRpc = (
                         ...(input.attachedCodebaseProjectId === undefined
                           ? {}
                           : { attachedCodebaseProjectId: input.attachedCodebaseProjectId }),
-                        ...(input.bot === undefined ? {} : { bot: input.bot }),
+                        ...(input.bot === undefined || member.memberId !== undefined
+                          ? {}
+                          : { bot: input.bot }),
                         ...(input.initialMessage === undefined
                           ? {}
                           : {

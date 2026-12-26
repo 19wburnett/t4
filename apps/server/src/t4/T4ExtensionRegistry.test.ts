@@ -56,6 +56,7 @@ describe("T4ExtensionRegistry", () => {
       "t4.company-channels",
       "t4.connectors",
       "t4.company-brain",
+      "t4.team",
       "t4.website-access",
       "t4.decision-queue",
       "t4.artifacts",
@@ -84,7 +85,11 @@ describe("T4ExtensionRegistry", () => {
       "t4_artifact_read",
       "t4_connector_offer",
       "t4_decision_request",
+      "t4_decision_settle",
       "t4_decision_status",
+      "t4_employee",
+      "t4_hire",
+      "t4_memory",
       "t4_policy_check",
       "t4_website_act",
       "t4_website_list_grants",
@@ -95,6 +100,7 @@ describe("T4ExtensionRegistry", () => {
 
     expect(t4ExtensionRegistry.listByDomain("brain").map((ext) => ext.id)).toEqual([
       "t4.company-brain",
+      "t4.team",
     ]);
     expect(t4ExtensionRegistry.listByDomain("machines").map((ext) => ext.id)).toEqual([
       "t4.company-brain",

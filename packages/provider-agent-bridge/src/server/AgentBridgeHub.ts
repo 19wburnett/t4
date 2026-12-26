@@ -161,9 +161,20 @@ export interface DirectTask {
   readonly title: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
 }
+/** An answer its chat sees only once the owner says so. */
+export interface HeldReply {
+  readonly id: string;
+  readonly projectId: ProjectId;
+  readonly threadId: ThreadId;
+  readonly text: string;
+}
 export interface CompanyAccess {
   readonly get: (id: ProjectId) => Effect.Effect<MuseCompanyAccess | null>;
   readonly change: (action: MuseCompanyAction) => Effect.Effect<void, MuseBridgeError>;
+  /** Has `ask` bring every held reply to the owner. What it returns runs once that is over. */
+  readonly onHeld: (
+    ask: (reply: HeldReply) => Effect.Effect<(shared: boolean) => Effect.Effect<void>>,
+  ) => Effect.Effect<void>;
 }
 export class AgentBridgeHub extends Context.Service<
   AgentBridgeHub,

@@ -319,8 +319,8 @@ import {
   useActiveCompanyKey,
 } from "../companyWorkspace";
 import { CompanyWorkspaceSwitcher } from "./sidebar/CompanyWorkspaceSwitcher";
-import { SidebarBots } from "./sidebar/SidebarBots";
 import { T4SidebarSlotOutlet } from "../t4/T4SidebarSlotOutlet";
+import { useTeamChatKeys } from "./team/useTeam";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -1253,10 +1253,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const showRecentSearches = searchFocused && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = useQuietThreadShells(isSearchingThreads);
+  // An employee's own chat is one click away in the team list, so only a search lists it here.
+  const teamChatKeys = useTeamChatKeys(
+    activeCompanyEntry === null ? companyHierarchy.companies : [activeCompanyEntry],
+  );
   const threads =
-    excludedEnvironmentIds.size === 0
+    excludedEnvironmentIds.size === 0 && (teamChatKeys.size === 0 || isSearchingThreads)
       ? allThreads
-      : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+      : allThreads.filter(
+          (thread) =>
+            !excludedEnvironmentIds.has(thread.environmentId) &&
+            (isSearchingThreads || !teamChatKeys.has(threadShellKey(thread))),
+        );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -3916,7 +3924,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        {showThreadList ? <SidebarBots /> : null}
         <T4SidebarSlotOutlet
           placement="above-projects"
           context={{

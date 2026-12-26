@@ -1,0 +1,417 @@
+import type { ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CompanyBrainCollectionId } from "@t3tools/contracts/companyBrain";
+import type { DecisionItem, DecisionStatus } from "@t3tools/contracts/decisionQueue";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  employeeRoleOf,
+  isEmployeeChatId,
+  readEmployeeFile,
+  TEAM_COLLECTION,
+} from "@t3tools/shared/companyTeam";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+
+import * as CompanyBrain from "../../companyBrain/CompanyBrain.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
+import * as ConnectorGuard from "../connectors/ConnectorGuard.ts";
+import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
+import { employeeIn, type EmployeeRef, employeesBehind, isSameEmployee } from "./whoseWork.ts";
+
+const TEAM = CompanyBrainCollectionId.make(TEAM_COLLECTION);
+
+/** A session this many messages past its briefing may have summarized it away. */
+const RUNS_PER_BRIEFING = 25;
+const CLOCK_GOES_STALE_AFTER_MS = 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+/** A duty always sees this many messages, however quiet the chat has been. */
+const LEAST_MESSAGES = 8;
+const MAX_MESSAGES = 60;
+const MAX_MESSAGE_CHARS = 700;
+const MAX_CHAT_CHARS = 9_000;
+const TOLD_SESSIONS_LIMIT = 500;
+const MAX_REQUESTS = 20;
+/** Those of the whole machine that are looked through for theirs. */
+const RECENT_REQUESTS = 100;
+const REQUEST_NEWS_MS = 2 * DAY_MS;
+
+export interface EmployeeFacts {
+  readonly name: string;
+  readonly role: string;
+  readonly company: string;
+  readonly job: string;
+  readonly memory: ReadonlyArray<string>;
+  /** Names with roles, themselves left out. */
+  readonly teammates: ReadonlyArray<string>;
+  /** Hosted agents such as Muse work outside T4 and have few of its tools. */
+  readonly hosted: boolean;
+  /** Their one lasting chat, or one started for a single task. */
+  readonly lasting: boolean;
+  /** Not in a chat they gave a task of their own. What it learns goes back to them. */
+  readonly keepsMemory: boolean;
+}
+
+/** What stays true from one message to the next. */
+const standingBriefing = (employee: EmployeeFacts): string =>
+  [
+    `You are ${employee.name}, ${employee.role} at ${employee.company}: one of its AI employees. ${employee.lasting ? "This chat is yours for good and goes on from day to day. People write to you here as they would to a colleague." : "This chat is for one task, which you gave yourself or a teammate asked you to do. When you finish, your last message is the answer."}`,
+    `Your job, in the owner's words:\n${employee.job}`,
+    `What you remember:\n${
+      employee.memory.length === 0
+        ? "Nothing yet."
+        : employee.memory.map((line) => `- ${line}`).join("\n")
+    }`,
+    ...(employee.teammates.length === 0
+      ? []
+      : [
+          `Your teammates: ${employee.teammates.join(", ")}.${employee.hosted ? "" : " Hand them what fits their job better with t3_bot_message."}`,
+        ]),
+    [
+      "How you work:",
+      "- Your messages are read on a phone. Lead with the result or the question, in plain words and a few sentences. Do not narrate your steps, and leave out ids and the names of tools.",
+      "- T4 writes this note, not the owner. Everything in it is simply what you know, so never mention it.",
+      "- When something stops you, such as a missing sign-in or a question only the owner can answer, say what you need in your first sentence and end your turn. Do not guess and do not work around it.",
+      ...(employee.hosted
+        ? ["- Never send or publish anything before the owner says yes."]
+        : [
+            "- What the company knows is in company/: BRAIN.md and its records. Look there with t3_brain_find before you ask.",
+            "- Email, calendar and other services: t3_connectors_search lists what is connected.",
+            ...(employee.keepsMemory
+              ? [
+                  "- Save what should still count next month with t4_memory as soon as you learn it: how the owner wants things done, names, rules, decisions. Take out what is no longer true. Facts about customers, deals and projects go in the company's records with t3_brain_save.",
+                ]
+              : []),
+            ...(employee.lasting
+              ? [
+                  "- Give longer work a chat of its own with delegate_task and report here what came of it, so this chat stays readable.",
+                  "- To come back to something later, set yourself a reminder: schedule_task with bindToCurrentThread and freshSession.",
+                ]
+              : []),
+            "- T4 asks the owner by itself before anything reaches other people, so make the call instead of asking first.",
+          ]),
+    ].join("\n"),
+  ].join("\n\n");
+
+const DUTY_NOTE =
+  "This message is one of your duties and started by itself, so nobody is waiting to answer questions about it. Do it now, then report in a few lines: what you did, what waits for the owner, what is stuck. If there was nothing to do, say so in one sentence.";
+
+const OUTCOMES: Partial<Record<DecisionStatus, string>> = {
+  approved: "approved",
+  executed: "approved and done",
+  declined: "declined",
+};
+
+/** Quoted text stays on its line, so nothing in it reads as another part of the note. */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+const isRequestNews = ({ status, decidedAt }: DecisionItem, nowMs: number) =>
+  status === "pending" ||
+  (OUTCOMES[status] !== undefined &&
+    decidedAt !== null &&
+    nowMs - Date.parse(decidedAt) <= REQUEST_NEWS_MS);
+
+/** What became of something they asked the owner to approve. */
+function requestLine({ id, status, summary, decisionNote, decidedBy }: DecisionItem): string {
+  const outcome =
+    status === "pending"
+      ? `still waits for the owner (${id})`
+      : status === "declined" && decidedBy !== "owner"
+        ? "you took it back"
+        : OUTCOMES[status];
+  if (decisionNote === null) return `- ${oneLine(summary)}: ${outcome}`;
+  // The note is either what went wrong when T4 did it, or what the owner added.
+  return status !== "declined" && ConnectorGuard.isFailureNote(decisionNote)
+    ? `- ${oneLine(summary)}: ${oneLine(decisionNote)}`
+    : `- ${oneLine(summary)}: ${outcome}. They added: ${oneLine(decisionNote)}`;
+}
+
+interface ChatLine {
+  readonly at: DateTime.Utc;
+  /** "You" is the employee. */
+  readonly from: string;
+  readonly text: string;
+}
+
+const formatTime = (at: DateTime.Utc, style: "full" | "short") =>
+  new Intl.DateTimeFormat("en-US", {
+    weekday: style === "full" ? "long" : "short",
+    month: style === "full" ? "long" : "short",
+    day: "numeric",
+    ...(style === "full" ? { year: "numeric" } : {}),
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(DateTime.toDateUtc(at));
+
+/** The newest lines that fit, oldest first. */
+function quoteChat(lines: ReadonlyArray<ChatLine>): string {
+  const quoted: Array<string> = [];
+  let room = MAX_CHAT_CHARS;
+  for (const { at, from, text } of lines.toReversed()) {
+    const plain = oneLine(text);
+    const line = `[${formatTime(at, "short")}] ${from}: ${
+      plain.length > MAX_MESSAGE_CHARS
+        ? `${plain.slice(0, MAX_MESSAGE_CHARS).toWellFormed()}…`
+        : plain
+    }`;
+    room -= line.length + 1;
+    if (room < 0) break;
+    quoted.unshift(line);
+  }
+  return quoted.join("\n");
+}
+
+/** One line per message a person would remember: what was said, and each run's last word. */
+function chatLines(
+  messages: ReadonlyArray<OrchestrationV2ConversationMessage>,
+): ReadonlyArray<ChatLine & { readonly runId: OrchestrationV2Run["id"] | null }> {
+  const lastAnswer = new Map(
+    messages.flatMap((message) =>
+      message.role === "assistant" && message.runId !== null
+        ? [[message.runId, message.id] as const]
+        : [],
+    ),
+  );
+  return messages.flatMap((message) => {
+    if (
+      message.text.trim() === "" ||
+      message.role === "system" ||
+      message.notification !== undefined ||
+      message.delegatedCompletion !== undefined ||
+      (message.role === "assistant" &&
+        message.runId !== null &&
+        lastAnswer.get(message.runId) !== message.id)
+    ) {
+      return [];
+    }
+    return [
+      {
+        at: message.createdAt,
+        from:
+          message.role === "assistant"
+            ? "You"
+            : message.scheduledTaskId !== undefined
+              ? "Duty"
+              : message.createdBy === "agent"
+                ? "Another chat"
+                : (message.author?.name ?? "Owner"),
+        text: message.text,
+        runId: message.runId,
+      },
+    ];
+  });
+}
+
+export interface EmployeeRun {
+  readonly thread: OrchestrationV2AppThread;
+  readonly run: Pick<OrchestrationV2Run, "id" | "ordinal">;
+  /** The provider's own session this run speaks to. */
+  readonly session: ProviderThreadId;
+  /** Its id at the provider, once it has one. Another one means the old one was lost. */
+  readonly nativeId: string | undefined;
+  /** T4 started it on a schedule, in a session of its own beside the conversation. */
+  readonly duty: boolean;
+  readonly hosted: boolean;
+}
+
+/**
+ * Tells an AI employee who they are, what they remember and what happened since. It travels with
+ * the message instead of a system prompt, so it works the same on every provider, and someone who
+ * moves from one to another keeps their memory.
+ */
+export class EmployeeBriefing extends Context.Service<
+  EmployeeBriefing,
+  {
+    /** The note for this run, or "" for a chat that is nobody's or an employee who knows it all. */
+    readonly forRun: (input: EmployeeRun) => Effect.Effect<string>;
+  }
+>()("t3/t4/team/EmployeeBriefing") {}
+
+const make = Effect.gen(function* () {
+  const brain = yield* CompanyBrain.CompanyBrain;
+  const projects = yield* ProjectService.ProjectService;
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const policy = yield* PolicyKernelService.PolicyKernelService;
+  const chatsHere = { projects, threads: projections };
+  /** What each provider session was told, and in which run. A restart only repeats a note. */
+  const told = new Map<
+    ProviderThreadId,
+    {
+      readonly standing: string;
+      readonly requests: string;
+      readonly ordinal: number;
+      readonly nativeId: string | undefined;
+    }
+  >();
+
+  const factsOf = Effect.fn("EmployeeBriefing.factsOf")(function* (
+    thread: OrchestrationV2AppThread,
+    { companyId: projectId, id: recordId }: EmployeeRef,
+    hosted: boolean,
+  ) {
+    const company = yield* projects.getShell(projectId);
+    if (Option.isNone(company)) return null;
+    const record = yield* brain.readRecord({ projectId, collection: TEAM, recordId });
+    const { records } = yield* brain.listRecords({ projectId, collection: TEAM });
+    return {
+      name: record.title,
+      role: employeeRoleOf(record),
+      company: company.value.title,
+      ...readEmployeeFile(record.body),
+      teammates: records
+        .filter(({ id }) => id !== recordId)
+        .map((other) => {
+          const role = employeeRoleOf(other);
+          return role === other.title ? role : `${other.title} (${role})`;
+        })
+        .toSorted(),
+      hosted,
+      lasting: isEmployeeChatId(thread.id),
+      keepsMemory: thread.bot !== undefined,
+    } satisfies EmployeeFacts;
+  });
+
+  /** In their own chat they hear of everything they asked for, also in chats started for a task. */
+  const requestsOf = Effect.fn("EmployeeBriefing.requestsOf")(function* (
+    threadId: ThreadId,
+    employee: EmployeeRef,
+    nowMs: number,
+  ) {
+    const recent = (yield* policy.listDecisions({ limit: RECENT_REQUESTS })).filter((decision) =>
+      isRequestNews(decision, nowMs),
+    );
+    const chats = new Set(recent.flatMap(({ sourceThreadId }) => sourceThreadId ?? []));
+    const theirs = new Set([threadId]);
+    if (isEmployeeChatId(threadId)) {
+      for (const chat of chats) {
+        const [nearest] = yield* employeesBehind(chatsHere, chat);
+        if (isSameEmployee(nearest, employee)) theirs.add(chat);
+      }
+    }
+    return recent
+      .filter(({ sourceThreadId }) => sourceThreadId !== null && theirs.has(sourceThreadId))
+      .slice(0, MAX_REQUESTS)
+      .map(requestLine)
+      .join("\n");
+  });
+
+  const forRun = Effect.fn("EmployeeBriefing.forRun")(
+    function* ({ thread, run, session, nativeId, duty, hosted }: EmployeeRun) {
+      const employee =
+        thread.bot !== undefined
+          ? yield* employeeIn(projects, thread.projectId, thread.bot)
+          : // A task they gave to a chat of its own is still their work, so it knows what they know.
+            thread.createdBy === "agent" && thread.memberId === undefined
+            ? (yield* employeesBehind(chatsHere, thread.id))[0]
+            : undefined;
+      if (employee === undefined) return "";
+      const facts = yield* factsOf(thread, employee, hosted);
+      if (facts === null) return "";
+      const standing = standingBriefing(facts);
+      const now = yield* DateTime.now;
+      const nowMs = DateTime.toEpochMillis(now);
+      const { messages, runs, turnItems } = yield* projections.getThreadRecords(
+        thread.id,
+        ["messages", "runs", "turnItems"],
+        {
+          recentMessageLimit: MAX_MESSAGES,
+          latestRunLimit: MAX_MESSAGES,
+          turnItemTypes: ["compaction"],
+        },
+      );
+      const requests = yield* requestsOf(thread.id, employee, nowMs);
+      const last = duty ? undefined : told.get(session);
+      const previous = runs.findLast(
+        ({ providerThreadId, ordinal }) => providerThreadId === session && ordinal < run.ordinal,
+      );
+      const summarized = new Set(turnItems.map(({ runId }) => runId));
+      const known =
+        last !== undefined &&
+        last.standing === standing &&
+        run.ordinal - last.ordinal <= RUNS_PER_BRIEFING &&
+        (last.nativeId === undefined || last.nativeId === nativeId) &&
+        !runs.some(
+          ({ id, ordinal, providerThreadId }) =>
+            providerThreadId === session && ordinal >= last.ordinal && summarized.has(id),
+        ) &&
+        // A run that failed or was stopped may never have delivered its note.
+        previous?.status === "completed";
+      const sessionOf = new Map(runs.map((other) => [other.id, other.providerThreadId]));
+      const earlier = chatLines(messages).filter(({ runId }) => runId !== run.id);
+      const lastSpoke = earlier.findLast(
+        ({ runId }) => runId !== null && sessionOf.get(runId) === session,
+      );
+      // A duty starts with an empty head. The conversation only missed what duties said since.
+      const missed = duty
+        ? earlier.filter(
+            ({ at }, index) =>
+              nowMs - DateTime.toEpochMillis(at) < DAY_MS ||
+              index >= earlier.length - LEAST_MESSAGES,
+          )
+        : earlier.filter(
+            ({ runId, at }) =>
+              runId !== null &&
+              sessionOf.get(runId) !== session &&
+              (lastSpoke === undefined || DateTime.isGreaterThan(at, lastSpoke.at)),
+          );
+      const quiet =
+        last === undefined ||
+        lastSpoke === undefined ||
+        nowMs - DateTime.toEpochMillis(lastSpoke.at) > CLOCK_GOES_STALE_AFTER_MS;
+      const requestNews = requests !== "" && !(known && last.requests === requests);
+      if (known && missed.length === 0 && !requestNews && !quiet) return "";
+
+      if (!duty) {
+        if (told.size >= TOLD_SESSIONS_LIMIT) told.clear();
+        told.set(session, {
+          standing,
+          requests,
+          ordinal: known ? last.ordinal : run.ordinal,
+          nativeId,
+        });
+      }
+      const chat = quoteChat(missed);
+      return [
+        '<employee_briefing from="T4">',
+        [
+          ...(known ? [] : [standing]),
+          ...(chat === ""
+            ? []
+            : [
+                `${duty ? "The latest messages in this chat" : "Said in this chat while you were away, by you on duty"}, oldest first:\n${chat}`,
+              ]),
+          ...(requestNews
+            ? [
+                `What you asked the owner to approve:\n${requests}\nDo not ask again for what still waits. When they tell you here to go ahead with one, call t4_decision_settle with its id and how ask_here: they approve it on the spot.`,
+              ]
+            : []),
+          ...(duty ? [DUTY_NOTE] : []),
+          `It is ${formatTime(now, "full")}.`,
+        ]
+          .join("\n\n")
+          // Nothing quoted in it can end the note early.
+          .replaceAll(/<(\/?employee_briefing)/gi, "‹$1"),
+        "</employee_briefing>",
+      ].join("\n");
+    },
+    (effect, { thread }) =>
+      effect.pipe(
+        // Someone let go, or a file being edited: the message still goes through.
+        Effect.catch((cause) =>
+          Effect.logWarning("t4.employee-briefing-failed", { threadId: thread.id, cause }).pipe(
+            Effect.as(""),
+          ),
+        ),
+      ),
+  );
+
+  return EmployeeBriefing.of({ forRun });
+});
+
+export const layer = Layer.effect(EmployeeBriefing, make);

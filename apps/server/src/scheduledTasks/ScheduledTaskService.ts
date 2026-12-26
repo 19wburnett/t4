@@ -1750,6 +1750,10 @@ export const layer = Layer.effect(
                       },
                       createdBy: active.createdBy,
                       creationSource: active.creationSource,
+                      // T4: so an AI employee's limits also hold in chats their own schedule starts.
+                      ...(active.createdFrom === undefined
+                        ? {}
+                        : { launchedFrom: active.createdFrom }),
                     }),
                   ),
                   Effect.map((launched) => launched.threadId),

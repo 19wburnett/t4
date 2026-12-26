@@ -5,11 +5,15 @@ import {
   type MuseCompanyAction,
   MuseCompanyGrant,
 } from "@t3tools/contracts/muse";
-import type { DirectTask } from "@t3tools/provider-agent-bridge/server/AgentBridgeHub";
+import type {
+  CompanyAccess,
+  DirectTask,
+} from "@t3tools/provider-agent-bridge/server/AgentBridgeHub";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -51,6 +55,11 @@ export const makeCompanies = Effect.fn("MuseCompanies.make")(function* (
       decision: Deferred.Deferred<boolean>;
     }
   >();
+  let ask: Parameters<CompanyAccess["onHeld"]>[0] | undefined;
+  const onHeld: CompanyAccess["onHeld"] = (handler) =>
+    Effect.sync(() => {
+      ask = handler;
+    });
   function grant(projectId: ProjectId): Entry {
     return grants.get(projectId) ?? { projectId, mode: "off", files: false, revision: "" };
   }
@@ -135,11 +144,15 @@ export const makeCompanies = Effect.fn("MuseCompanies.make")(function* (
             "Muse replied. Waiting for the owner to review it in Company.",
             "info",
           );
+        const over = ask === undefined ? undefined : yield* ask({ id, projectId, threadId, text });
         const share = yield* Deferred.await(decision).pipe(
           Effect.timeoutOrElse({
             duration: "24 hours",
             orElse: () => Effect.fail("The private Muse review expired."),
           }),
+          Effect.onExit((exit) =>
+            over === undefined ? Effect.void : over(Exit.isSuccess(exit) && exit.value),
+          ),
         );
         if (!share) return yield* Effect.fail("The owner withheld the Muse reply.");
       }
@@ -156,7 +169,7 @@ export const makeCompanies = Effect.fn("MuseCompanies.make")(function* (
       ),
     );
   });
-  return { get, change, run };
+  return { get, change, onHeld, run };
 });
 
 export const openCompanies = Effect.fn("MuseCompanies.open")(function* (

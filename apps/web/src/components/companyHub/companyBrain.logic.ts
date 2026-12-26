@@ -247,6 +247,12 @@ export function describeBrainSource(
   );
 }
 
+/** A record field read as text, or "" when it holds none. */
+export const textField = (fields: CompanyBrainFields, key: string): string => {
+  const value = fields[key];
+  return typeof value === "string" ? value.trim() : "";
+};
+
 export function brainFailure(cause: Cause.Cause<unknown>): {
   readonly reason: CompanyBrainFailure | null;
   readonly message: string;

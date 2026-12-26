@@ -4,7 +4,9 @@ import {
   type BoundaryPolicyMode,
   type DecisionItem,
   DecisionQueueError,
+  type DecisionResolution,
 } from "@t3tools/contracts/decisionQueue";
+import { employeePolicyPlace } from "@t3tools/shared/companyTeam";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -21,6 +23,7 @@ import { googleMissingArguments } from "../../connectors/google/googleTools.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { computePayloadHash } from "../policy/canonicalJson.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
+import type { EmployeeRef } from "../team/whoseWork.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
 import {
   type ConnectorAction,
@@ -45,6 +48,8 @@ const heldCall = (decision: DecisionItem) =>
     ? Option.getOrUndefined(decodeHeldCall(decision.privateContent))
     : undefined;
 
+export const holdsCall = (decision: DecisionItem) => heldCall(decision) !== undefined;
+
 /** A request as its owner reads it: in words. The call behind them stays on the server. */
 export const shownToOwner = (decision: DecisionItem): DecisionItem => {
   if (heldCall(decision) === undefined) return decision;
@@ -55,6 +60,8 @@ export const shownToOwner = (decision: DecisionItem): DecisionItem => {
 export interface ConnectorCall extends HeldCall {
   /** Where the agent works. Null outside any project, where only the rule for everywhere counts. */
   readonly projectId: ProjectId | null;
+  /** The AI employees whose work this is, wherever the chat is that does it. */
+  readonly employees?: ReadonlyArray<EmployeeRef> | undefined;
 }
 
 export type ConnectorReview =
@@ -89,6 +96,24 @@ export class ConnectorGuard extends Context.Service<
       readonly agent: string;
     }) => Effect.Effect<DecisionItem, GuardError>;
     /**
+     * The requests T4 keeps for the same thing, such as an email to the same people, newest first:
+     * those that wait, and those approved after `since`, when the agent's turn began. One with the
+     * same `payloadPreview` is this very call, however the agent wrote it.
+     */
+    readonly alike: (input: {
+      readonly review: Extract<ConnectorReview, { readonly _tag: "ask" }>;
+      readonly since?: DateTime.Utc | null | undefined;
+    }) => Effect.Effect<ReadonlyArray<DecisionItem>, GuardError>;
+    /**
+     * The owner answered a call in the chat that T4 keeps a request for. That answers both, so the
+     * call is made at most once: "now" from here, or "before" when they had approved the other one
+     * first. "not" leaves it to the caller.
+     */
+    readonly answerKept: (
+      kept: DecisionItem,
+      resolution: DecisionResolution,
+    ) => Effect.Effect<"now" | "before" | "not", GuardError | DecisionQueueError>;
+    /**
      * Makes the call the owner just approved and says in the chat that asked what became of it.
      * Fails when it was not done. Leaves requests that hold no connector call alone.
      */
@@ -106,6 +131,15 @@ const STRICTEST_FIRST: ReadonlyArray<BoundaryPolicyMode> = [
 
 /** For a change whose answer never came: the service may have made it before the line went dead. */
 export const MAY_HAVE_WORKED = "It may have gone through, so check before trying again.";
+
+const NOT_DONE = "Not done.";
+
+/** Whether the note on a request says that T4 could not do it, rather than what the owner added. */
+export const isFailureNote = (note: string) =>
+  note.startsWith(NOT_DONE) || note.endsWith(MAY_HAVE_WORKED);
+
+/** How many of the newest answered requests a start looks through for one that was cut off. */
+const RECOVERED_REQUESTS = 50;
 
 class UnknownOutcome extends Schema.TaggedError<UnknownOutcome>()("UnknownOutcome", {
   message: Schema.String,
@@ -184,13 +218,16 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** The strictest of the owner's rules for the connector: everywhere, and in each of `places`. */
+  /**
+   * The strictest of the owner's rules for the connector: everywhere, and in each of `places`,
+   * which are a project, its company, and an employee.
+   */
   const verdictFor = Effect.fn("ConnectorGuard.verdictFor")(function* (
     connectorId: ConnectorId,
     reach: ConnectorReach,
-    places: ReadonlyArray<ProjectId>,
+    places: ReadonlyArray<string>,
   ) {
-    const rule = (companyId: ProjectId | null) =>
+    const rule = (companyId: string | null) =>
       policy.evaluateAction({
         scope: companyId === null ? "personal" : "company",
         companyId,
@@ -216,14 +253,18 @@ const make = Effect.gen(function* () {
   const review = Effect.fn("ConnectorGuard.review")(function* (call: ConnectorCall) {
     const { connector, action } = yield* describe(call);
     const places = call.projectId === null ? [] : yield* placesOf(call.projectId);
-    const { decision, effectiveMode } = yield* verdictFor(call.connectorId, action.reach, places);
+    const work = places.at(-1) ?? null;
+    const { decision, effectiveMode } = yield* verdictFor(call.connectorId, action.reach, [
+      ...places,
+      ...(call.employees ?? []).map(({ companyId, id }) => employeePolicyPlace(companyId, id)),
+    ]);
     if (decision === "deny") {
       return {
         _tag: "denied",
         message:
           effectiveMode === "read-only"
-            ? `The user lets agents only read in ${connector.name}. Tell them if you need more.`
-            : `The user turned ${connector.name} off here. Tell them if you need it, and do not look for another way in.`,
+            ? `The user lets you only read in ${connector.name}. They set that in T4, so tell them if you need more.`
+            : `The user turned ${connector.name} off for you in T4. Tell them if you need it, and do not look for another way in.`,
       } as const;
     }
     // A question about a draft or the owner's own calendar would only train them to say yes.
@@ -235,7 +276,7 @@ const make = Effect.gen(function* () {
           connector: connector.name,
           action,
           hash: yield* hashOf(call),
-          work: places.at(-1) ?? null,
+          work,
         } as const);
   });
 
@@ -253,19 +294,42 @@ const make = Effect.gen(function* () {
           at: DateTime.makeUnsafe(createdAt),
         });
 
+  const alike: ConnectorGuard["Service"]["alike"] = Effect.fn("ConnectorGuard.alike")(function* ({
+    review: { connector, action },
+    since,
+  }) {
+    const decisions = yield* policy.listDecisions({
+      kind: "connector-mutation",
+      statuses: ["pending", "approved", "executed"],
+      viewerRole: "owner",
+    });
+    return decisions.filter(
+      (decision) =>
+        decision.targetLabel === connector &&
+        decision.summary === action.summary &&
+        // An agent can file a request of its own in the same words. T4 makes no call for it.
+        holdsCall(decision) &&
+        // One that failed may be tried again.
+        decision.decisionNote?.startsWith(NOT_DONE) !== true &&
+        (decision.status === "pending" ||
+          (since != null &&
+            decision.decidedAt !== null &&
+            Date.parse(decision.decidedAt) >= DateTime.toEpochMillis(since))),
+    );
+  });
+
   const hold: ConnectorGuard["Service"]["hold"] = Effect.fn("ConnectorGuard.hold")(function* ({
     call: { connectorId, tool, arguments: args },
-    review: { connector, action, hash, work },
+    review,
     threadId,
     agent,
   }) {
+    const { connector, action, hash, work } = review;
     // An agent that asks again for the same thing gets the request that is already waiting.
-    const pending = yield* policy.listDecisions({
-      sourceThreadId: threadId,
-      status: "pending",
-      viewerRole: "owner",
-    });
-    const waiting = pending.find((decision) => decision.payloadHash === hash);
+    const waiting = (yield* alike({ review })).find(
+      ({ sourceThreadId, payloadPreview }) =>
+        sourceThreadId === threadId && payloadPreview === action.preview,
+    );
     if (waiting !== undefined) return waiting;
     const decision = yield* policy.enqueueDecision({
       kind: "connector-mutation",
@@ -329,37 +393,110 @@ const make = Effect.gen(function* () {
     return claimed;
   });
 
+  const sayDeclined = (decision: DecisionItem) =>
+    tell(decision, {
+      title: "Declined",
+      message: `Declined: ${decision.summary}`,
+      level: "info",
+    });
+
+  /** Claimed is not done: an agent that looks the request up must read what happened. */
+  const sayFailed = (decision: DecisionItem, title: "Not done" | "Not sure", message: string) =>
+    policy
+      .noteOutcome({ decisionId: decision.id, note: message })
+      .pipe(
+        Effect.ignore,
+        Effect.andThen(
+          tell(decision, { title, message: `${decision.summary}: ${message}`, level: "error" }),
+        ),
+      );
+
   const settle: ConnectorGuard["Service"]["settle"] = Effect.fn("ConnectorGuard.settle")(
     function* (decision) {
       const call = heldCall(decision);
       if (call === undefined) return decision;
-      const say = (title: string, message: string, level: "info" | "error") =>
-        tell(decision, { title, message, level });
       if (decision.status !== "approved") {
-        yield* say("Declined", `Declined: ${decision.summary}`, "info");
+        yield* sayDeclined(decision);
         return decision;
       }
       return yield* perform(decision, call).pipe(
-        Effect.tap(() => say("Done", `Approved and done: ${decision.summary}`, "info")),
+        Effect.tap(() =>
+          tell(decision, {
+            title: "Done",
+            message: `Approved and done: ${decision.summary}`,
+            level: "info",
+          }),
+        ),
         Effect.catch((error) => {
           const [title, message] =
             error._tag === "UnknownOutcome"
-              ? ["Not sure", error.message]
-              : ["Not done", `Not done. ${error.message}`];
-          // Claimed is not done: an agent that looks the request up must read what happened.
-          return policy
-            .noteOutcome({ decisionId: decision.id, note: message })
-            .pipe(
-              Effect.ignore,
-              Effect.andThen(say(title, `${decision.summary}: ${message}`, "error")),
-              Effect.andThen(Effect.fail(new DecisionQueueError({ reason: "blocked", message }))),
-            );
+              ? (["Not sure", error.message] as const)
+              : (["Not done", `${NOT_DONE} ${error.message}`] as const);
+          return sayFailed(decision, title, message).pipe(
+            Effect.andThen(Effect.fail(new DecisionQueueError({ reason: "blocked", message }))),
+          );
         }),
       );
     },
   );
 
-  return ConnectorGuard.of({ review, hold, settle });
+  /** T4 stopped between the owner's answer and the outcome, so the chat would wait for ever. */
+  const recover = Effect.fn("ConnectorGuard.recover")(function* (decision: DecisionItem) {
+    const { id, status, sourceThreadId, decisionNote } = decision;
+    if (sourceThreadId === null || !(yield* notices.isAsking(sourceThreadId, id))) return;
+    if (status === "declined") return yield* sayDeclined(decision);
+    // Its rule was revoked, so nobody can approve it any more.
+    if (status === "quarantined") {
+      return yield* tell(decision, {
+        title: "Blocked",
+        message: `Blocked: ${decision.summary}`,
+        level: "info",
+      });
+    }
+    // Not made now either: nobody is there, and the moment for it may have passed.
+    if (status === "approved") {
+      return yield* sayFailed(decision, "Not done", `${NOT_DONE} T4 restarted first.`);
+    }
+    yield* sayFailed(
+      decision,
+      "Not sure",
+      decisionNote !== null && isFailureNote(decisionNote)
+        ? decisionNote
+        : `T4 restarted before ${decision.targetLabel} answered. ${MAY_HAVE_WORKED}`,
+    );
+  });
+  yield* policy
+    .listDecisions({
+      kind: "connector-mutation",
+      statuses: ["approved", "executed", "declined", "quarantined"],
+      viewerRole: "owner",
+      limit: RECOVERED_REQUESTS,
+    })
+    .pipe(
+      Effect.flatMap((answered) =>
+        Effect.forEach(answered.filter(holdsCall), recover, { discard: true }),
+      ),
+      Effect.ignoreCause({ log: true }),
+    );
+
+  const answerKept: ConnectorGuard["Service"]["answerKept"] = Effect.fn(
+    "ConnectorGuard.answerKept",
+  )(function* ({ id }, resolution) {
+    return yield* policy.resolveDecision({ decisionId: id, resolution, decidedBy: "owner" }).pipe(
+      Effect.flatMap(settle),
+      Effect.as(resolution === "approved" ? ("now" as const) : ("not" as const)),
+      Effect.catchTags({
+        DecisionNotPendingError: ({ currentStatus }) =>
+          Effect.succeed(
+            currentStatus === "approved" || currentStatus === "executed"
+              ? ("before" as const)
+              : ("not" as const),
+          ),
+      }),
+    );
+  }, Effect.uninterruptible);
+
+  return ConnectorGuard.of({ review, hold, alike, answerKept, settle });
 });
 
 export const layer = Layer.effect(ConnectorGuard, make);
