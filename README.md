@@ -1,123 +1,114 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
+  <img src="./assets/prod/logo.svg" width="72" height="72" alt="T4 logo" />
 </p>
 
-<h1 align="center">T3 Code</h1>
+<h1 align="center">T4</h1>
 
-<p align="center">The open-source control plane for coding agents.</p>
+<p align="center">One place for your AI agents, your email, and the work they do for you.</p>
 
 <p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  <a href="https://github.com/19wburnett/t4/releases/latest"><strong>Download</strong></a> ·
+  <a href="#set-it-up">Set it up</a> ·
+  <a href="./docs/README.md">Docs</a>
 </p>
 
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
+  <img src="./.github/readme/t4.webp" width="100%" alt="T4 with an email open and a menu to give it to one of three AI employees" />
 </p>
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+T4 runs on your own computer and works with the AI plans you already pay for: Claude, ChatGPT (through Codex), Gemini (through Antigravity), Grok and more. It is free and open source.
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+> **T4 is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code).** It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
 
-## What you get
+## What you can do with it
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+- **Use any agent.** All your chats are in one place, and you can switch models in the middle of one.
+- **Hire [AI employees](./docs/user/ai-employees.md).** Each has one chat that goes on for good, a memory, and duties they start by themselves.
+- **Work through your [email](./docs/user/email.md).** Read and answer your Gmail, or give an email to an agent with its files.
+- **Keep [what agents make](./docs/user/artifacts.md).** Documents, spreadsheets, slides and web pages open beside the chat. Edit them, go back to an older version, or share a link.
+- **[Connect your services](./docs/user/connectors.md).** Agents can use Google, Linear, Notion, Stripe and others. They ask you before anything reaches other people.
+- **Write code.** Everything T3 Code does is here too, such as [diffs](./docs/user/diffs.md), worktrees and [pull requests](./docs/user/source-control.md).
 
-## Install
+## Download
 
-### Desktop app
+Open the [newest release](https://github.com/19wburnett/t4/releases/latest) and pick the file for your computer:
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+| Your computer                     | File                 |
+| --------------------------------- | -------------------- |
+| Mac with an Apple chip (M1 or up) | `T4-…-arm64.dmg`     |
+| Windows                           | `T4-…-x64.exe`       |
+| Ubuntu or Debian                  | `T4-…-amd64.deb`     |
+| Another Linux                     | `T4-x86_64.AppImage` |
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+There is nothing to download yet for Intel Macs, or for Windows and Linux on ARM. [Run it from source](#run-it-from-source) there.
 
-If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
+T4 is not signed with Apple or Microsoft, so your computer stops it the first time:
 
-### Command line
+- **Mac:** Drag **T4 (Beta)** into Applications and open it. When macOS says it was not opened, choose **Done**. Then go to **System Settings → Privacy & Security**, scroll down to the note about T4, and choose **Open Anyway**.
+- **Windows:** Choose **More info**, then **Run anyway**.
+- **Ubuntu or Debian:** Run `sudo apt install ./T4-*.deb` in the folder you downloaded it to.
+- **Another Linux:** Run `chmod +x T4-x86_64.AppImage`, then open the file.
 
-This installs the `t3` command. Run `t3` to start the server and open the web app.
+## Set it up
+
+1. **Sign in to an agent.** T4 starts with **Set up your agents**. Choose **Set up** next to Claude, Codex or Antigravity. T4 installs it and opens the page where you sign in with your own account. One agent is enough. [Other agents](./docs/user/install.md#providers) are under **Add more agents**.
+2. **Start your first chat.** Choose **Start**, then write what you want done. To work on files, add their folder as a project.
+3. **Connect Google** if you want your email in T4. Go to **Settings → Connectors → Connect Google**, and **Email** appears in the sidebar. Google has not reviewed T4's sign-in yet, so it may show a warning or turn your account away.
+4. **Hire someone** if you want an AI employee. Choose **New company** in **Settings → Company**, then **Hire** in the sidebar.
+
+### On your phone or another computer
+
+There is no T4 phone app yet, but T4 works in the phone's browser. On your computer, turn on **Settings → Sharing & access → Network access**, create a pairing link there, and open it on the phone. Both need to be on the same Wi-Fi. [Remote access](./docs/user/remote-access.md) explains how to reach T4 when you are away.
+
+T4 runs where you installed it, so that computer has to stay on and awake while your agents work.
+
+### On a server, or without the desktop app
+
+This installs the `t3` command, which starts T4 and opens it in your browser.
 
 ```bash
-curl -fsSL https://t3.codes/install.sh | sh
+# Mac with an Apple chip, or Linux
+curl -fsSL https://raw.githubusercontent.com/19wburnett/t4/main/scripts/install.sh | sh
 ```
-
-On Windows, in PowerShell:
 
 ```powershell
-irm https://t3.codes/install.ps1 | iex
+# Windows, in PowerShell
+irm https://raw.githubusercontent.com/19wburnett/t4/main/scripts/install.ps1 | iex
 ```
 
-To try it once without an install, run `npx t3@latest`.
+| To                                   | Run                  |
+| ------------------------------------ | -------------------- |
+| Start T4 and open it in your browser | `t3`                 |
+| Keep it running in the background    | `t3 service install` |
+| Connect another device               | `t3 pair`            |
+| Update                               | `t3 update`          |
 
-### Phone
+If you also use T3 Code's `t3` command, the installer leaves it alone and tells you where T4's is. Don't install `t3` with npm: that is T3 Code.
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+## Good to know
 
-### Sign in to an agent
+- **Updates:** When a new version is out, choose **Update** at the bottom of the sidebar.
+- **Next to T3 Code:** T4 is a separate app that keeps its data in `.t3-everything` in your home folder. You can have both.
+- **Your data:** Chats and files stay on your computer. What you write goes to the agent you chose, such as Claude, under your account there.
+- **Usage data:** Like T3 Code, T4 sends basic usage data without your messages or files to T3 Code's servers. Turn it off in **Settings → General → Privacy & telemetry**. [What is sent](./docs/user/telemetry.md)
 
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
+## Run it from source
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+You need [Git](https://git-scm.com) and [Vite+](https://viteplus.dev/guide/), which brings the right version of Node.js.
 
-## "Wait, what are you selling me?"
+```bash
+git clone https://github.com/19wburnett/t4
+cd t4
+vp i
+cp .env.example .env
+vp run build:desktop
+node apps/server/dist/bin.mjs
+```
 
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
-
-## Documentation
-
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
-
-[All docs](./docs/README.md) has the full list.
-
-## Contributing
-
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
-
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
+To work on T4 itself, see the [development runbook](./docs/operations/00_development.md) and [how T4 follows T3 Code](./docs/operations/t4-upstream-sync.md).
 
 ## License
 
-The source code in this repository is licensed under the [MIT License](./LICENSE).
+The source code is under the [MIT License](./LICENSE), so you may use, change and share it.
 
-## Trademarks and forks
-
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+T4 is built on T3 Code's source code. The license does not cover the names and logos of T3 Tools, Inc. If you publish a version of your own, use your own name and logo, and say that it is unofficial. See [TRADEMARK.md](./TRADEMARK.md).
