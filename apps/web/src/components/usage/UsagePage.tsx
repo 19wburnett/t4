@@ -10,7 +10,14 @@ import {
   type UsageProviderKind,
   type UsageSummaryInput,
 } from "@t3tools/contracts/usage";
-import { CircleAlertIcon, ChevronDownIcon, InfoIcon, SlidersHorizontalIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import {
+  CircleAlertIcon,
+  ChevronDownIcon,
+  GiftIcon,
+  InfoIcon,
+  SlidersHorizontalIcon,
+} from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
@@ -548,6 +555,12 @@ export function UsagePage() {
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <WorkspacePageContainer width="wide">
+            <div className="mb-3 flex justify-end">
+              <Button size="sm" variant="outline" render={<Link to="/wrapped" />}>
+                <GiftIcon aria-hidden />
+                {gt`Wrapped 2026`}
+              </Button>
+            </div>
             {accessPrompts.length > 0 ? (
               <UsageAccessQuestion prompts={accessPrompts} />
             ) : selectedEnvironments.length === 0 ? (

@@ -1,0 +1,77 @@
+name: T4 stable sync
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: t4-stable-sync
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == '19wburnett/t4' && github.ref == 'refs/heads/main' && vars.PAUSE_T4_SYNC != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      tag: ${{ steps.merge.outputs.tag }}
+      upstream: ${{ steps.merge.outputs.upstream }}
+      tree: ${{ steps.merge.outputs.tree }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: merge
+        name: Merge the latest stable T3 release in isolation
+        run: |
+          set -euo pipefail
+          release=$(curl -fsSL --retry 3 https://api.github.com/repos/pingdotgg/t3code/releases/latest)
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' <<< "$release")
+          bash .github/scripts/t4-stable.sh "$tag"
+      - if: steps.merge.outputs.tree != ''
+        uses: ./.github/actions/setup-ci-deps
+      - if: steps.merge.outputs.tree != ''
+        name: Test merge, packaging and desktop compatibility
+        run: |
+          set -euo pipefail
+          vp test run scripts/rehearse-upstream.test.ts packages/shared/src/cliRelease.test.ts
+          node scripts/release-smoke.ts
+          vp run build:desktop:bundle
+          node apps/desktop/scripts/verify-preload-bundle.mjs
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+          node apps/web/scripts/verify-built-boot.ts
+
+  promote:
+    needs: check
+    if: needs.check.outputs.tree != '' && vars.PAUSE_T4_SYNC != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+      - name: Reproduce the tested tree and advance main
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          EXPECTED_TREE: ${{ needs.check.outputs.tree }}
+          EXPECTED_UPSTREAM: ${{ needs.check.outputs.upstream }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/t4-stable.sh "$TAG"
+          test "$(git write-tree)" = "$EXPECTED_TREE"
+          test "$(git rev-parse MERGE_HEAD)" = "$EXPECTED_UPSTREAM"
+          git commit -m "chore(t4): integrate T3 Code $TAG"
+          git push origin HEAD:refs/heads/main
+      # GITHUB_TOKEN pushes do not trigger the normal push workflow.
+      - name: Start the T4 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run t4-release.yml --ref main

@@ -190,3 +190,18 @@ sync then touches a handful of files instead of hundreds.
 table and applies upstream search maintenance in the same transaction. A T3
 database with search maintenance already recorded skips that rebuild. A newer
 upstream head requires a compatible T4 build before import.
+
+## T4 stable releases on GitHub
+
+The T4 stable sync workflow checks the latest published, non-prerelease T3 Code
+tag every six hours. It skips ancestors of T4 main and keeps the fork's own
+`.github` directory. Conflicts elsewhere and duplicate migration numbers stop
+the job. Review the job summary before resolving a conflict on main.
+
+The first job tests a disposable merge without write credentials. A fresh job
+reproduces the exact tree and both parents, pushes a fast-forward merge commit
+and dispatches T4 Release. The normal release workflow checks all three platform
+builds and updater manifests before publishing. If the merge landed but packaging
+failed, rerun T4 Release on main. Set the repository variable `PAUSE_T4_SYNC`
+to `true` to pause automatic merges. The local nightly main rehearsal is
+independent of this stable channel.
