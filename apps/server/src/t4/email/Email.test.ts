@@ -95,6 +95,7 @@ const fakeGmail = () => {
     payload: { ...mail[1]!.payload, headers: headers({ From: "Ana <office@example.test>" }) },
   });
   const requests: Array<string> = [];
+  const searches: Array<[string | null, string | null]> = [];
   /** How many of the next requests Google turns away as too many, or sends without saying so. */
   const limit = { reads: 0, changes: 0, silent: 0 };
   let emptyAttachments = false;
@@ -117,6 +118,7 @@ const fakeGmail = () => {
       return json({ error: { message: "User Rate Limit Exceeded" } }, 403);
     }
     if (collection === "threads" && id === undefined) {
+      searches.push([url.searchParams.get("labelIds"), url.searchParams.get("q")]);
       if (url.searchParams.get("q")?.includes("has:attachment")) {
         return emptyAttachments
           ? new Response("", { status: 200 })
@@ -163,6 +165,7 @@ const fakeGmail = () => {
   };
   return {
     requests,
+    searches,
     sent,
     limit,
     setEmptyAttachments: (value: boolean) => {
@@ -223,6 +226,12 @@ describe("Email", () => {
       Effect.gen(function* () {
         const input = { connectorId: account, mailbox: "primary" } as const;
         const first = yield* email.list(input);
+        expect(gmail.searches).toEqual(
+          expect.arrayContaining([
+            ["INBOX", "category:personal"],
+            ["INBOX", "(category:personal) has:attachment"],
+          ]),
+        );
         expect(first).toEqual({
           conversations: [
             {

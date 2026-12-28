@@ -20,6 +20,7 @@ export const agentBridgeSnapshot = Effect.fn("agentBridgeSnapshot")(function* (i
   readonly settings: AgentBridgeSettings;
   readonly agentName: string;
   readonly direct?: boolean;
+  readonly login?: "authenticated" | "unauthenticated" | "unknown";
   readonly lastSeenAt: DateTime.Utc | undefined;
 }): Effect.fn.Return<ServerProviderDraft> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -40,12 +41,16 @@ export const agentBridgeSnapshot = Effect.fn("agentBridgeSnapshot")(function* (i
       probe: {
         installed: true,
         version: null,
-        auth: { status: "unknown" },
+        auth: { status: input.login ?? "unknown" },
         ...(input.direct
           ? {
-              status: "ready",
+              status: input.login === "unauthenticated" ? "warning" : "ready",
               message:
-                "Personal connection configured. Keep the dedicated browser signed in and check Muse for approvals.",
+                input.login === "unauthenticated"
+                  ? "Sign in to Muse again in Settings → Providers on the T4 host."
+                  : input.login === "authenticated"
+                    ? "Muse Personal Assistant is signed in. Check Muse for approvals."
+                    : "Personal connection configured. Sign in on the T4 host to verify Muse.",
             }
           : input.lastSeenAt === undefined
             ? {
@@ -61,6 +66,7 @@ export const agentBridgeSnapshot = Effect.fn("agentBridgeSnapshot")(function* (i
     ...(input.lastSeenAt === undefined
       ? {}
       : { agentLastSeenAt: DateTime.formatIso(input.lastSeenAt) }),
+    ...(input.login ? { setup: { canAuthenticate: true, canInstall: false } } : {}),
     supportsTextGeneration: false,
   };
 });

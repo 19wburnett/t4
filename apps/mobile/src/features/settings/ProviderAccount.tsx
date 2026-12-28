@@ -1,3 +1,4 @@
+import { bridgeSignInInstructions } from "@t3tools/client-runtime/provider-instance-settings";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   CHATGPT_ACCOUNT_HINT,
@@ -185,6 +186,7 @@ export function ProviderAccount({
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
   const signInHint = chatGptSignInHint(state, requestedMethod);
+  const instructions = bridgeSignInInstructions(provider, state);
   const signInFailure = state?.phase === "failed" ? state.message : null;
   const failure =
     error ??
@@ -429,6 +431,11 @@ export function ProviderAccount({
         </View>
         {trailing}
       </View>
+      {instructions ? (
+        <Text selectable className="px-4 py-3 text-foreground">
+          {instructions}
+        </Text>
+      ) : null}
       {failure === null ? null : (
         <ProblemRow
           key="problem"

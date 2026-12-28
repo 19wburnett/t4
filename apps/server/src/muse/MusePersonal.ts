@@ -209,7 +209,11 @@ export const connect = Effect.fn("MusePersonal.connect")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const config = yield* decodeConfig(yield* fs.readFileString(file));
-  const send = yield* makeSender({ ...config, directory: path.dirname(file), attachmentsDir });
+  const { send, auth } = yield* makeSender({
+    ...config,
+    directory: path.dirname(file),
+    attachmentsDir,
+  });
   const companies = yield* openCompanies(
     path.join(path.dirname(file), "muse-access.json"),
     config.projectId,
@@ -265,6 +269,7 @@ export const connect = Effect.fn("MusePersonal.connect")(function* (
   }).pipe(Layer.provide(socket), Layer.build);
   return {
     instanceId,
+    auth,
     projectId: config.projectId,
     companies,
     request: (id: ThreadId, text: string, task: DirectTask) =>

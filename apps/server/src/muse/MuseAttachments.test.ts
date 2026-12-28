@@ -202,7 +202,7 @@ const runSend = Effect.fn("MuseAttachments.test.runSend")(function* (options: {
     return options.permissions.shift() ?? false;
   };
   const result = yield* Effect.gen(function* () {
-    const send = yield* makeSender({
+    const { send } = yield* makeSender({
       directory,
       attachmentsDir: directory,
       connector: "Test",

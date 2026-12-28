@@ -27,6 +27,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import type * as SubscriptionRef from "effect/SubscriptionRef";
 import * as Semaphore from "effect/Semaphore";
 
 export class AgentBridgeNoOpenTaskError extends Schema.TaggedError<AgentBridgeNoOpenTaskError>()(
@@ -183,6 +184,13 @@ export class AgentBridgeHub extends Context.Service<
       readonly instanceId: ProviderInstanceId;
       readonly projectId: string;
       readonly companies?: CompanyAccess;
+      readonly auth?: {
+        readonly state: SubscriptionRef.SubscriptionRef<
+          "authenticated" | "unauthenticated" | "unknown"
+        >;
+        readonly signIn: Effect.Effect<void, string>;
+        readonly signOut: Effect.Effect<void, string>;
+      };
       readonly request: (
         threadId: ThreadId,
         text: string,

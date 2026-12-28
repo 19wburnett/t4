@@ -151,7 +151,8 @@ const make = Effect.gen(function* () {
 
   const list = Effect.fn("Email.list")(function* (input: EmailListInput) {
     const { ask, askMaybe } = yield* openAccount(input.connectorId);
-    const search = input.query ?? (input.mailbox === "primary" ? "category:primary" : "");
+    // Gmail calls the Primary tab CATEGORY_PERSONAL in its API.
+    const search = input.query ?? (input.mailbox === "primary" ? "category:personal" : "");
     const threads = (terms: string, options: Record<string, string>) =>
       ask(
         `${GMAIL_API}/threads?${new URLSearchParams({

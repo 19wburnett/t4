@@ -1,6 +1,11 @@
 import { TextGenerationError } from "@t3tools/contracts/git";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import * as ProviderAuthFlow from "@t3tools/provider-core/server/providerAuthFlow";
 
 import {
   defaultProviderContinuationIdentity,
@@ -50,6 +55,7 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
 
 export type AgentBridgeDriverEnv =
   | AgentBridgeHub.AgentBridgeHub
+  | SecureRandom.SecureRandom
   | IdAllocator.IdAllocatorV2
   | ProviderHost.ProviderHost;
 
@@ -83,13 +89,35 @@ export const AgentBridgeDriver: ProviderDriver<AgentBridgeSettings, AgentBridgeD
     });
     const effectiveConfig = { ...config, enabled } satisfies AgentBridgeSettings;
     const agentName = displayName ?? "Agent";
+    const direct = hub.direct?.instanceId === instanceId ? hub.direct : undefined;
+    const login = direct?.auth;
+    const setupError = (detail: string) =>
+      new ProviderSetupError({ instanceId, operation: "Muse sign-in", detail });
+    const auth = login
+      ? yield* ProviderAuthFlow.make({
+          instanceId,
+          credentialBinding: { owner: "provider", key: "agentBridge:" + instanceId },
+          methods: Effect.succeed([
+            {
+              id: "personal",
+              type: "agent",
+              name: "Muse Personal Assistant",
+              description:
+                "Sign in to Muse on the computer running T4, then close the Muse window. T4 checks your saved T4 Personal connector before using it. Sign out to clear this browser’s cookies.",
+            },
+          ]),
+          authenticate: () => login.signIn.pipe(Effect.mapError(setupError)),
+          logout: login.signOut.pipe(Effect.mapError(setupError)),
+        })
+      : undefined;
     const check = hub.lastSeenAt(instanceId).pipe(
       Effect.flatMap((lastSeenAt) =>
         agentBridgeSnapshot({
           settings: effectiveConfig,
           agentName,
           lastSeenAt,
-          direct: hub.direct?.instanceId === instanceId,
+          direct: !!direct,
+          ...(login ? { login: login.state.value } : {}),
         }),
       ),
       Effect.map(stampIdentity),
@@ -116,6 +144,14 @@ export const AgentBridgeDriver: ProviderDriver<AgentBridgeSettings, AgentBridgeD
           }),
       ),
     );
+    if (login) {
+      yield* SubscriptionRef.changes(login.state).pipe(
+        Stream.changes,
+        Stream.drop(1),
+        Stream.runForEach(() => snapshot.refresh),
+        Effect.forkScoped,
+      );
+    }
     yield* hub
       .awaitSeen(instanceId)
       .pipe(Effect.andThen(snapshot.refresh), Effect.forever, Effect.forkScoped);
@@ -128,6 +164,7 @@ export const AgentBridgeDriver: ProviderDriver<AgentBridgeSettings, AgentBridgeD
       accentColor,
       enabled,
       snapshot,
+      ...(auth ? { auth } : {}),
       orchestrationAdapter: yield* makeAgentBridgeAdapterV2({ instanceId }),
       textGeneration: unsupportedTextGeneration,
     } satisfies ProviderInstance;

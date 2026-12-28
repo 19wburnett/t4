@@ -6,7 +6,14 @@ import * as NodeModule from "node:module";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { DirectTask } from "@t3tools/provider-agent-bridge/server/AgentBridgeHub";
+import { resolveNodeExecutable } from "@t3tools/shared/nodeRuntime";
+import * as FileSystem from "effect/FileSystem";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Effect from "effect/Effect";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { readGraphicalSessionEnv } from "../process/externalLauncher.ts";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -18,6 +25,28 @@ import { loadMuseAttachments, MuseAttachmentError } from "./MuseAttachments.ts";
 const requirePlaywright = NodeModule.createRequire(import.meta.url);
 const loadPlaywright = () =>
   requirePlaywright("playwright-core") as typeof import("playwright-core");
+
+const signInHint = "Open Settings → Providers → Muse and sign in on the host.";
+const loginFailed =
+  "Could not verify the saved T4 Personal connector in Muse. Keep its setup chat and use the same account. " +
+  signInHint;
+
+export function museLaunchFailure(cause: unknown) {
+  const message = cause instanceof Error ? cause.message : "";
+  if (
+    /ProcessSingleton|SingletonLock|profile (?:is )?in use|user data directory is already in use/i.test(
+      message,
+    )
+  )
+    return "The dedicated Muse profile is in use. Close its sign-in window before sending.";
+  if (/executable doesn't exist|executable not found|browser install/i.test(message))
+    return "The Muse browser is missing. Check the host's network and disk space. " + signInHint;
+  if (/No usable sandbox|Running as root without --no-sandbox/i.test(message))
+    return "The host cannot start Chromium’s sandbox. Check the host’s sandbox permissions.";
+  if (/missing x server|cannot open display|failed to connect to wayland/i.test(message))
+    return "Sign in to the graphical desktop on the T4 host before opening Muse.";
+  return "Could not start the dedicated Muse browser. " + signInHint;
+}
 
 const threadUrl = /^https:\/\/muse\.ai\/thread\/[a-f0-9-]{36}$/;
 const Binding = Schema.fromJsonString(
@@ -323,28 +352,150 @@ export const makeSender = Effect.fn("MuseBrowser.makeSender")(function* (config:
   const profile = path.join(config.directory, "profile");
   const bindings = path.join(config.directory, "bindings");
   const lock = yield* Semaphore.make(1);
-  let current: BrowserContext | undefined;
-  yield* Effect.addFinalizer(() =>
-    Effect.promise(async () => {
-      await current?.close().catch(() => undefined);
-    }),
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const fs = yield* FileSystem.FileSystem;
+  const env = yield* HostProcess.Environment;
+  const ensureBrowser = Effect.gen(function* () {
+    if (config.loadPlaywright || current) return;
+    const executable = yield* Effect.try({
+      try: () => loadPlaywright().chromium.executablePath(),
+      catch: museLaunchFailure,
+    });
+    if (yield* fs.exists(executable).pipe(Effect.orElseSucceed(() => false))) return;
+    const node = yield* resolveNodeExecutable("Muse browser setup").pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError((error) => error.message),
+    );
+    // The bundled server cannot fork Playwright's downloader as Node. Keep other clients' browser versions.
+    const cli = path.join(
+      path.dirname(requirePlaywright.resolve("playwright-core/package.json")),
+      "cli.js",
+    );
+    const failed =
+      "Could not install Chromium for Muse. Check the T4 host’s network connection and disk space.";
+    const code = yield* spawner
+      .exitCode(
+        ChildProcess.make(node, [cli, "install", "--no-shell", "chromium"], {
+          env: { ...env, PLAYWRIGHT_SKIP_BROWSER_GC: "1", ELECTRON_RUN_AS_NODE: "1" },
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+        }),
+      )
+      .pipe(
+        Effect.timeout("3 minutes"),
+        Effect.mapError(() => failed),
+      );
+    if (code !== 0) return yield* Effect.fail(failed);
+  });
+  const platform = yield* HostProcess.Platform;
+  const state = yield* SubscriptionRef.make<"authenticated" | "unauthenticated" | "unknown">(
+    "unknown",
   );
+  let current: BrowserContext | undefined;
+  let active = 0;
+  let signingIn = false;
+  const close = (context: BrowserContext) =>
+    Effect.promise(() => context.close().catch(() => undefined));
+  yield* Effect.addFinalizer(() => (current ? close(current) : Effect.void));
+  async function launch(display?: NodeJS.ProcessEnv) {
+    const { chromium } = (config.loadPlaywright ?? loadPlaywright)();
+    const executablePath = chromium.executablePath();
+    return chromium.launchPersistentContext(profile, {
+      executablePath,
+      chromiumSandbox: true,
+      headless: !display,
+      ...(display ? { env: display } : {}),
+      args: [
+        "--disable-sync",
+        "--no-default-browser-check",
+        ...(display?.WAYLAND_DISPLAY ? ["--ozone-platform=wayland"] : []),
+      ],
+    });
+  }
   async function browser() {
     if (current) return current;
-    const { chromium } = (config.loadPlaywright ?? loadPlaywright)();
-    const context = await chromium.launchPersistentContext(profile, {
-      executablePath: chromium.executablePath(),
-      chromiumSandbox: true,
-      headless: true,
-      args: ["--disable-sync", "--no-default-browser-check"],
-    });
+    const context = await launch();
     current = context;
     context.on("close", () => {
       if (current === context) current = undefined;
     });
     return context;
   }
-  return Effect.fn("MuseBrowser.send")(function* (
+  const verify = async (page: Page, target: string) => {
+    await page.goto(target, { waitUntil: "domcontentloaded" });
+    await page
+      .locator('[aria-label="Chat messages"]')
+      .getByText(config.connector, { exact: false })
+      .first()
+      .waitFor({ state: "attached" });
+    if (page.url() !== target) throw new Error("Unexpected Muse conversation");
+  };
+  const openPage = Effect.acquireRelease(
+    Effect.tryPromise({ try: async () => (await browser()).newPage(), catch: museLaunchFailure }),
+    (page) => Effect.promise(() => page.close().catch(() => undefined)),
+  );
+  const changeLogin = Effect.fn("MuseBrowser.changeLogin")(
+    function* (login: boolean) {
+      if (active)
+        return yield* Effect.fail("Finish the active Muse request before changing accounts.");
+      signingIn = true;
+      if (current) yield* close(current);
+      yield* ensureBrowser;
+      if (!login) {
+        const context = yield* Effect.tryPromise({ try: browser, catch: museLaunchFailure });
+        yield* Effect.tryPromise({
+          try: () => context.clearCookies(),
+          catch: () => "Could not sign out of Muse.",
+        }).pipe(Effect.ensuring(close(context)));
+        yield* SubscriptionRef.set(state, "unauthenticated");
+        return;
+      }
+      const display = {
+        ...env,
+        ...(yield* readGraphicalSessionEnv().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        )),
+      };
+      if (platform === "linux" && !display.DISPLAY && !display.WAYLAND_DISPLAY)
+        return yield* Effect.fail(
+          "Sign in to the graphical desktop on the T4 host before opening Muse.",
+        );
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const context = yield* Effect.acquireRelease(
+            Effect.tryPromise({ try: () => launch(display), catch: museLaunchFailure }),
+            close,
+          );
+          yield* Effect.tryPromise({
+            try: async () => {
+              const page = context.pages()[0] ?? (await context.newPage());
+              const closed = context.waitForEvent("close", { timeout: 0 });
+              await page.goto(config.setupChat, { waitUntil: "domcontentloaded" });
+              await closed;
+            },
+            catch: () => "Could not open Muse on the host. Check the connection and try again.",
+          });
+        }),
+      );
+      const page = yield* openPage;
+      page.setDefaultTimeout(18000);
+      yield* Effect.tryPromise({
+        try: () => verify(page, config.setupChat),
+        catch: () => loginFailed,
+      }).pipe(Effect.tapError(() => SubscriptionRef.set(state, "unauthenticated")));
+      yield* SubscriptionRef.set(state, "authenticated");
+    },
+    Effect.scoped,
+    Effect.ensuring(
+      Effect.sync(() => {
+        signingIn = false;
+      }),
+    ),
+    lock.withPermits(1),
+  );
+  const send = Effect.fn("MuseBrowser.send")(function* (
     id: ThreadId,
     ticket: string,
     text: string,
@@ -365,13 +516,22 @@ export const makeSender = Effect.fn("MuseBrowser.makeSender")(function* (config:
     });
     let stage = "open the dedicated browser";
     // Muse paints a sent message before committing it. Keep the page until the reply or cancellation.
-    const page = yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: async () => (await browser()).newPage(),
-        catch: () =>
-          "Could not open the dedicated Muse browser. Close its sign-in window before sending.",
-      }).pipe(lock.withPermits(1)),
-      (page) => Effect.promise(() => page.close().catch(() => undefined)),
+    if (signingIn)
+      return yield* Effect.fail("Finish signing in to Muse on the host before sending.");
+    const page = yield* ensureBrowser.pipe(
+      Effect.andThen(openPage),
+      Effect.tap(() =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            active++;
+          }),
+          () =>
+            Effect.sync(() => {
+              active--;
+            }),
+        ),
+      ),
+      lock.withPermits(1),
     );
     const sentUrl = yield* Effect.tryPromise({
       try: async (signal) => {
@@ -391,13 +551,8 @@ export const makeSender = Effect.fn("MuseBrowser.makeSender")(function* (config:
         page.setDefaultTimeout(18000);
         stage = "verify the signed-in Muse conversation";
         const target = saved?.url ?? config.setupChat;
-        await page.goto(target, { waitUntil: "domcontentloaded" });
+        await verify(page, target);
         const chat = page.locator('[aria-label="Chat messages"]');
-        await chat
-          .getByText(config.connector, { exact: false })
-          .first()
-          .waitFor({ state: "attached" });
-        if (page.url() !== target) throw new Error("Unexpected Muse conversation");
         if (!saved) {
           stage = "open a new Muse side chat";
           await page.goto("https://muse.ai/thread/new", { waitUntil: "domcontentloaded" });
@@ -513,10 +668,19 @@ export const makeSender = Effect.fn("MuseBrowser.makeSender")(function* (config:
       catch: (cause) =>
         isMuseAttachmentError(cause)
           ? cause.message
-          : "Could not " +
-            stage +
-            ". Check the dedicated Muse login and conversation before sending again.",
-    });
+          : stage === "verify the signed-in Muse conversation"
+            ? loginFailed
+            : "Could not " +
+              stage +
+              ". Check the dedicated Muse login and conversation before sending again.",
+    }).pipe(
+      Effect.tapError((error) =>
+        error === loginFailed && !threadUrl.test(page.url())
+          ? SubscriptionRef.set(state, "unauthenticated")
+          : Effect.void,
+      ),
+      Effect.tap(() => SubscriptionRef.set(state, "authenticated")),
+    );
     if (callbacks?.requestApproval) {
       yield* watchMuseApprovals({
         page,
@@ -526,4 +690,5 @@ export const makeSender = Effect.fn("MuseBrowser.makeSender")(function* (config:
       }).pipe(Effect.forkScoped);
     }
   });
+  return { send, auth: { state, signIn: changeLogin(true), signOut: changeLogin(false) } };
 });

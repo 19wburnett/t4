@@ -1,3 +1,4 @@
+import { bridgeSignInInstructions } from "@t3tools/client-runtime/provider-instance-settings";
 import { useAtomValue } from "@effect/atom-react";
 import {
   CHATGPT_ACCOUNT_HINT,
@@ -315,6 +316,7 @@ export function ProviderAccount(props: {
   };
 
   const signInHint = chatGptSignInHint(state, requestedMethod);
+  const instructions = bridgeSignInInstructions(provider, state);
   const signInFailure = state?.phase === "failed" ? state.message : null;
   const failure =
     error ??
@@ -407,6 +409,7 @@ export function ProviderAccount(props: {
         }
         email={email}
       />
+      {instructions ? <TextBlock key="setup" lines={[instructions]} /> : null}
       {failure === null ? null : (
         <ProblemRow
           key="problem"

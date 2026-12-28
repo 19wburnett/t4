@@ -17,6 +17,7 @@ import {
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceMutation,
 } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import type { ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -293,6 +294,13 @@ export function canWriteProviderOverride(
       ),
     }).every((scope) => sessionGrantsScope(session, scope))
   );
+}
+
+export function bridgeSignInInstructions(
+  provider: Pick<ServerProvider, "driver">,
+  auth: ProviderAuthState | null | undefined,
+) {
+  return provider.driver === "agentBridge" ? auth?.methods?.[0]?.description : undefined;
 }
 
 /** Whether the app can sign this provider in or out. */

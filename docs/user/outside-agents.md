@@ -79,8 +79,14 @@ Add the environment as a custom MCP app in ChatGPT's apps settings:
 
 ### Personal Muse in T4
 
-If the host has a personal Muse connection, open its designated project,
-start a thread and choose **Muse** in the model picker. Send a message or attach a file.
+If your host already has a personal Muse connection, open **Settings → Providers → Muse → Sign in**.
+Sign in on the computer running T4 with the account that has your **T4 Personal**
+connector. Close the Muse window when you finish. T4 checks that it can reopen
+the saved setup chat. You can start this from another device, but the window
+opens on the host. The first launch may download Chromium.
+
+Open the designated project, start a thread and choose **Muse** in the model
+picker. Send a message or attach a file.
 Each T4 thread uses its own Muse side chat. Send follow-ups in the same
 thread to keep the conversation. The host keeps a separate signed-in browser
 profile, so you can close the setup window. Keep the connector setup chat
@@ -122,8 +128,9 @@ companies using this account.
 **Stop** stops T4 waiting for an answer. It cannot recall work already sent
 to Muse. If a turn times out or the host restarts during a turn, check the
 Muse conversation before sending again. Completed conversations stay linked.
-To revoke replies, disconnect the matching **T4 Personal** connector in
-Muse settings. To stop sending as well, disable the provider in T4.
+To clear the dedicated browser’s cookies, use **Sign out** under
+**Settings → Providers → Muse**. To revoke replies, disconnect the matching
+**T4 Personal** connector in Muse settings. To stop sending as well, disable the provider in T4.
 
 #### Ask Muse about a signed-in page
 

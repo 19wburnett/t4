@@ -1,3 +1,4 @@
+import { bridgeSignInInstructions } from "@t3tools/client-runtime/provider-instance-settings";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -65,6 +66,7 @@ export function ProviderAuthenticationSection({
   const terminalSending = useRef(false);
   const auth = query.data;
   const interaction = auth?.interaction;
+  const instructions = bridgeSignInInstructions(provider, auth);
   const active =
     auth?.phase === "starting" || auth?.phase === "waiting" || auth?.phase === "verifying";
   const signedIn =
@@ -197,11 +199,13 @@ export function ProviderAuthenticationSection({
             </T>
           </span>
         ) : (
-          <span role="status">{accountDescription}</span>
+          <span role="status">{instructions && !signedIn ? instructions : accountDescription}</span>
         )
       }
       status={
-        statusMessage ? (
+        instructions && signedIn && !statusMessage ? (
+          <p>{instructions}</p>
+        ) : statusMessage ? (
           <p role="status" className="[overflow-wrap:anywhere]">
             {statusMessage}
           </p>
