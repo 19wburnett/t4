@@ -9050,6 +9050,7 @@
   "f9fcb94a2d40eb94": "Connect to this hub over HTTPS or Tailscale to proxy remote machines.",
   "20ba660100163e96": "Could not pair machine",
   "5ebd60cdfa3d12d6": "Failed to pair with the proxied machine.",
+  "923433741e1c10a2": "Connected",
   "0c8e0aa4a4084ca0": [["name"], " is now connected through your hub."],
   "2a79b0a4fa62a938": "Enter a subject",
   "8d94dd33deb0c995": "Type a teammate subject (for example member:alice or default) in the quota field above.",

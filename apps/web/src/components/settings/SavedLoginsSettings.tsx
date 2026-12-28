@@ -260,7 +260,7 @@ function LoginsRow({
     <SettingsRow
       {...searchableSetting("browser-saved-logins")}
       title={gt({ context: "noun" })`Logins`}
-      description={gt`Agents can fill these logins on the matching site without seeing the password.`}
+      description={gt`Agents can fill logins only on the saved host, protocol and port. The browser receives the password directly.`}
       status={
         error !== null
           ? noticeText({ tone: "error", text: error })
@@ -320,6 +320,15 @@ function LoginsRow({
       }
     >
       <div className="mt-2 mb-2 space-y-2">
+        {canImport && (
+          <p className="text-xs text-muted-foreground">
+            <T>
+              Use 1Password or Bitwarden below, or import a password CSV from Zen, Firefox or
+              Chrome. CSV files contain readable passwords. Delete the export after import and keep
+              it out of chat.
+            </T>
+          </p>
+        )}
         {credentials !== null && credentials.length > FILTER_THRESHOLD ? (
           <Input
             type="search"

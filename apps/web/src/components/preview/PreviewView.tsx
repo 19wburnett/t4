@@ -133,7 +133,7 @@ import { observeResize } from "~/lib/observeResize";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { visiblePins } from "~/browser/pinnedApps";
+import { visiblePins } from "@t3tools/client-runtime/preview/pinned-apps";
 import { PinnedApps } from "./PinnedApps";
 
 type SavedCaptureArtifact = Pick<

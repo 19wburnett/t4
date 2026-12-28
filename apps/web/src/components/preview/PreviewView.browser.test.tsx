@@ -294,6 +294,24 @@ it("pins an app, opens its clean address in the thread and removes it", async ()
   await expect.element(link).not.toBeInTheDocument();
 });
 
+it("reviews bookmark exports before saving unique HTTPS links in the active profile", async () => {
+  setup();
+  await using _screen = await render(view());
+  await page.getByRole("button", { name: "Pinned apps" }).click();
+  const input = document.querySelector<HTMLInputElement>('input[type="file"][accept*=".html"]')!;
+  const html = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+    <DL><DT><A HREF="https://example.test/inbox?code=hidden">My &amp; your inbox</A>
+    <DT><A HREF="https://example.test/inbox#private">Duplicate</A>
+    <DT><A HREF="javascript:void(0)">Script</A></DL>`;
+  await userEvent.upload(input, new File([html], "bookmarks.html", { type: "text/html" }));
+  await expect.element(page.getByText("My & your inbox", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Import bookmarks (1)" }).click();
+  await expect
+    .element(page.getByRole("button", { name: /My & your inbox example.test/ }))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Unpin My & your inbox" }).click();
+});
+
 describe("PreviewView", () => {
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =

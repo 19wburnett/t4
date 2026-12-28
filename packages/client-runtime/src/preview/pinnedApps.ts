@@ -54,3 +54,38 @@ export function changePin(current: ClientSettings, app: BrowserPinnedApp, pin: b
     throw new Error("Invalid browser app");
   return { ...current, browserPinnedApps: pin ? [app, ...rest] : rest };
 }
+
+export function bookmarkPins(
+  links: Iterable<{ href: string; title: string }>,
+  environmentId: EnvironmentId,
+  profileId: string,
+  current: readonly BrowserPinnedApp[],
+) {
+  const seen = new Set(visiblePins(current, environmentId, profileId).map((app) => app.url));
+  const pins: BrowserPinnedApp[] = [];
+  for (const link of links) {
+    if (!/^https:\/\//i.test(link.href)) continue;
+    const address = pinAddress(link.href);
+    if (!address || seen.has(address.href)) continue;
+    seen.add(address.href);
+    const name = (link.title.trim() || address.hostname).slice(0, 64);
+    pins.push({ environmentId, profileId, name, url: address.href });
+  }
+  return pins;
+}
+
+export function appendBookmarks(current: ClientSettings, pins: readonly BrowserPinnedApp[]) {
+  const first = pins[0];
+  if (!first) return current;
+  const existing = new Set(
+    visiblePins(current.browserPinnedApps, first.environmentId, first.profileId).map(
+      (app) => app.url,
+    ),
+  );
+  const additions = pins.filter((app) => !existing.has(app.url));
+  if (!additions.length) return current;
+  const profiles = resolveBrowserProfiles(current.browserProfiles);
+  if (!profiles.some((p) => p.id === first.profileId && p.kind === "persistent"))
+    throw new Error("Missing browser profile");
+  return { ...current, browserPinnedApps: [...current.browserPinnedApps, ...additions] };
+}

@@ -167,7 +167,7 @@ describe("BrowserCredentials", () => {
         yield* credentials.resolveForFill({
           credentialId: ada.id,
           field: "password",
-          url: "https://app.example.com/",
+          url: "https://example.com/login",
         }),
         "rotated",
       );

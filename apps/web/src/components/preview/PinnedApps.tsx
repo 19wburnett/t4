@@ -2,8 +2,13 @@ import type { BrowserPinnedApp } from "@t3tools/contracts/settings";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import { LayoutGrid, PinOff, Plus } from "lucide-react";
-import { useState } from "react";
-import { changePin, pinAddress } from "~/browser/pinnedApps";
+import { useState, useRef } from "react";
+import {
+  changePin,
+  pinAddress,
+  bookmarkPins,
+  appendBookmarks,
+} from "@t3tools/client-runtime/preview/pinned-apps";
 import { persistClientSettingsUpdate } from "~/hooks/useSettings";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -33,9 +38,25 @@ function useChangePin() {
 export function AppLinks({ threadRef, apps, onOpen }: Props) {
   const gt = useGT();
   const save = useChangePin();
+  const [filter, setFilter] = useState("");
+  const query = filter.trim().toLowerCase();
+  const matches = query
+    ? apps.filter(
+        (app) => app.name.toLowerCase().includes(query) || app.url.toLowerCase().includes(query),
+      )
+    : apps;
   return (
     <div className="divide-y divide-border/50">
-      {apps.map((app) => (
+      {apps.length > 8 && (
+        <Input
+          type="search"
+          aria-label={gt`Search bookmarks`}
+          placeholder={gt`Search bookmarks`}
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+      )}
+      {matches.slice(0, 100).map((app) => (
         <div className="flex items-center gap-2 pr-1" key={app.url}>
           <button
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md p-2 text-left hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -59,6 +80,16 @@ export function AppLinks({ threadRef, apps, onOpen }: Props) {
           </Button>
         </div>
       ))}
+      {matches.length > 100 && (
+        <p className="p-2 text-xs text-muted-foreground">
+          <T>Showing the first 100 bookmarks.</T>
+        </p>
+      )}
+      {query && !matches.length && (
+        <p className="p-2 text-xs text-muted-foreground">
+          <T>No matching bookmarks.</T>
+        </p>
+      )}
     </div>
   );
 }
@@ -133,6 +164,130 @@ function PinEditor({
   );
 }
 
+function ImportBookmarks({
+  threadRef,
+  profileId,
+  apps,
+  onDone,
+}: Pick<Props, "threadRef" | "apps"> & { profileId: string; onDone: () => void }) {
+  const gt = useGT();
+  const input = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState<BrowserPinnedApp[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const read = async (file: File) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (file.size > 16 * 1024 * 1024) {
+        setError(gt`Choose a bookmarks HTML file smaller than 16 MB.`);
+        return;
+      }
+      // Template contents stay inert. Bookmark exports may include scripts and remote images.
+      const template = document.createElement("template");
+      template.innerHTML = await file.text();
+      const links = Array.from(template.content.querySelectorAll("a[href]"), (a) => ({
+        href: a.getAttribute("href") ?? "",
+        title: a.textContent ?? "",
+      }));
+      const next = bookmarkPins(links, threadRef.environmentId, profileId, apps);
+      if (next.length === 0)
+        setError(
+          gt`No new HTTPS bookmarks found. Choose an HTML export from Zen, Firefox or Chrome.`,
+        );
+      else setPending(next);
+    } catch {
+      setError(gt`Could not read bookmarks.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      await persistClientSettingsUpdate((current) => appendBookmarks(current, pending));
+      setPending([]);
+      onDone();
+    } catch {
+      setError(gt`Could not save pinned apps`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {pending.length ? (
+        <>
+          <p className="text-xs text-muted-foreground">
+            <T>Review new HTTPS bookmarks. Query strings and fragments are removed.</T>
+          </p>
+          <ul className="max-h-40 overflow-auto text-xs">
+            {pending.slice(0, 100).map((pin) => (
+              <li className="py-1" key={pin.url}>
+                <div className="truncate">{pin.name}</div>
+                <div className="truncate text-muted-foreground">{pin.url}</div>
+              </li>
+            ))}
+          </ul>
+          {pending.length > 100 && (
+            <p className="text-xs">
+              <T>Showing the first 100 bookmarks.</T>
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setPending([]);
+                setError(undefined);
+              }}
+            >
+              <T>Cancel</T>
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => void save()}
+            >{gt`Import bookmarks (${{ count: pending.length }})`}</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <input
+            type="file"
+            ref={input}
+            hidden
+            accept=".html,.htm,text/html"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void read(file);
+            }}
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => input.current?.click()}
+          >
+            <T>Import bookmarks</T>
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            <T>Choose a bookmarks HTML export from Zen, Firefox or Chrome.</T>
+          </p>
+        </>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function PinnedApps({
   profileId,
   profileName,
@@ -159,7 +314,7 @@ export function PinnedApps({
       >
         <LayoutGrid />
       </PopoverTrigger>
-      <PopoverPopup width="md" align="end" sideOffset={6}>
+      <PopoverPopup className="max-h-[75vh] overflow-y-auto" width="md" align="end" sideOffset={6}>
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-medium">
@@ -192,6 +347,12 @@ export function PinnedApps({
               </Button>
             </>
           )}
+          <ImportBookmarks
+            threadRef={threadRef}
+            profileId={profileId}
+            apps={apps}
+            onDone={() => setEditing(false)}
+          />
           <p className="text-xs text-muted-foreground">
             <T>Shortcuts stay on this device. Pinning does not grant agents access.</T>
           </p>

@@ -1170,7 +1170,7 @@ function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled
   );
 }
 
-function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
+function BrowserProfilesSetting() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const userProfiles = useClientSettings((settings) => settings.browserProfiles);
@@ -1225,7 +1225,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   );
   const importInFlightRef = useRef(false);
   const [importInFlight, setImportInFlight] = useState(false);
-  const profileWritesDisabled = disabled || !settingsHydrated;
+  const profileWritesDisabled = !settingsHydrated;
 
   const profiles = resolveBrowserProfiles(userProfiles);
   const listedProfiles = profiles.filter((profile) => profile.kind !== "incognito");
@@ -1374,7 +1374,11 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   return (
     <SettingsRow
       {...searchableSetting("browser-profiles")}
-      description={gt`Profiles separate cookies and logins. Incognito data is cleared when the app closes.`}
+      description={
+        isElectron
+          ? gt`Profiles separate cookies and logins. Incognito data is cleared when the app closes.`
+          : gt`Sign in once in a regular tab. New tabs use your default profile on this server. Agents using that profile can access its signed-in sites.`
+      }
       control={
         <Menu onOpenChange={(open) => open && loadSources()}>
           <MenuTrigger
@@ -1401,54 +1405,58 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                 <T>You&rsquo;ve reached the profile limit</T>
               </MenuItem>
             ) : null}
-            <MenuSeparator />
-            <MenuGroup>
-              <MenuGroupLabel>
-                <T>Import from</T>
-              </MenuGroupLabel>
-              {cookieImportDenial !== undefined ? (
-                <MenuItem disabled>{cookieImportDenial}</MenuItem>
-              ) : sources === null ? (
-                <MenuItem disabled>
-                  <T>Looking for browsers…</T>
-                </MenuItem>
-              ) : importableSources.length === 0 ? (
-                <MenuItem disabled>
-                  <T>No supported browsers found</T>
-                </MenuItem>
-              ) : (
-                <>
-                  {importableSources.map((source) => (
-                    <MenuItem
-                      key={source.id}
-                      disabled={!settingsHydrated || primaryEnvironment == null}
-                      onClick={() => {
-                        if (!settingsHydrated || primaryEnvironment == null) return;
-                        setImportSession({
-                          source,
-                          environmentId: primaryEnvironment.environmentId,
-                          environmentName: resolveEnvironmentOptionLabel(
-                            {
-                              isPrimary: true,
-                              environmentId: primaryEnvironment.environmentId,
-                              runtimeLabel: primaryEnvironment.label,
-                            },
-                            messages,
-                          ),
-                        });
-                      }}
-                    >
-                      {source.name}
-                    </MenuItem>
-                  ))}
-                  {primaryEnvironment == null ? (
+            {previewBridge ? (
+              <>
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuGroupLabel>
+                    <T>Import from</T>
+                  </MenuGroupLabel>
+                  {cookieImportDenial !== undefined ? (
+                    <MenuItem disabled>{cookieImportDenial}</MenuItem>
+                  ) : sources === null ? (
                     <MenuItem disabled>
-                      <T>Connect to an environment to import cookies</T>
+                      <T>Looking for browsers…</T>
                     </MenuItem>
-                  ) : null}
-                </>
-              )}
-            </MenuGroup>
+                  ) : importableSources.length === 0 ? (
+                    <MenuItem disabled>
+                      <T>No supported browsers found</T>
+                    </MenuItem>
+                  ) : (
+                    <>
+                      {importableSources.map((source) => (
+                        <MenuItem
+                          key={source.id}
+                          disabled={!settingsHydrated || primaryEnvironment == null}
+                          onClick={() => {
+                            if (!settingsHydrated || primaryEnvironment == null) return;
+                            setImportSession({
+                              source,
+                              environmentId: primaryEnvironment.environmentId,
+                              environmentName: resolveEnvironmentOptionLabel(
+                                {
+                                  isPrimary: true,
+                                  environmentId: primaryEnvironment.environmentId,
+                                  runtimeLabel: primaryEnvironment.label,
+                                },
+                                messages,
+                              ),
+                            });
+                          }}
+                        >
+                          {source.name}
+                        </MenuItem>
+                      ))}
+                      {primaryEnvironment == null ? (
+                        <MenuItem disabled>
+                          <T>Connect to an environment to import cookies</T>
+                        </MenuItem>
+                      ) : null}
+                    </>
+                  )}
+                </MenuGroup>
+              </>
+            ) : null}
           </MenuPopup>
         </Menu>
       }
@@ -1682,6 +1690,10 @@ export function BrowserSettingsPanel() {
   const subsection = useSettingsSubsection();
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
+  const configs = useServerConfigs();
+  const supportsBrowser =
+    isElectron ||
+    [...configs.values()].some((config) => config.environment.capabilities.serverBrowser);
   const desktopOnly = !isElectron;
   const desktopOnlyMessage = desktopOnly ? gt`Only available in the desktop app.` : undefined;
 
@@ -1691,12 +1703,11 @@ export function BrowserSettingsPanel() {
         <AgentBrowserAccessSetting />
       </SettingsSection>
       <SettingsSection {...subsection("browser")}>
-        <SettingsUnavailableGroup message={desktopOnlyMessage}>
-          <BrowserProfilesSetting disabled={desktopOnly} />
-          <BrowserLinkTargetSetting disabled={desktopOnly} />
-          <BrowserAutoShowFloatingPreviewSetting disabled={desktopOnly} />
+        <BrowserProfilesSetting />
+        <SettingsUnavailableGroup message={supportsBrowser ? undefined : desktopOnlyMessage}>
+          <BrowserLinkTargetSetting disabled={!supportsBrowser} />
+          <BrowserAutoShowFloatingPreviewSetting disabled={!supportsBrowser} />
         </SettingsUnavailableGroup>
-        {/* Not desktop-only: web clients search from server-run browser tabs too. */}
         <BrowserSearchEngineSetting />
         <AdvancedSettings
           targetIds={[
@@ -1705,10 +1716,10 @@ export function BrowserSettingsPanel() {
             searchableSetting("browser-default-appearance").id,
           ]}
         >
-          <SettingsUnavailableGroup message={desktopOnlyMessage}>
-            <BrowserViewportSetting disabled={desktopOnly} />
-            <BrowserZoomSetting disabled={desktopOnly} />
-            <BrowserAppearanceSetting disabled={desktopOnly} />
+          <SettingsUnavailableGroup message={supportsBrowser ? undefined : desktopOnlyMessage}>
+            <BrowserViewportSetting disabled={!supportsBrowser} />
+            <BrowserZoomSetting disabled={!supportsBrowser} />
+            <BrowserAppearanceSetting disabled={!supportsBrowser} />
           </SettingsUnavailableGroup>
         </AdvancedSettings>
       </SettingsSection>

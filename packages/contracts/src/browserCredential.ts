@@ -17,7 +17,7 @@ export type BrowserCredentialManager = typeof BrowserCredentialManager.Type;
 /** What clients and agents see of a saved login. */
 export const BrowserCredential = Schema.Struct({
   id: BrowserCredentialId,
-  /** `scheme://host[:port]` the login may be filled on, including its subdomains. */
+  /** `scheme://host[:port]` the login may be filled on, matched exactly. */
   origin: Schema.String,
   username: Schema.String,
   source: BrowserCredentialSource,

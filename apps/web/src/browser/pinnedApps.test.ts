@@ -6,7 +6,13 @@ import {
 } from "@t3tools/contracts/browserProfile";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
-import { changePin, pinAddress, visiblePins } from "./pinnedApps";
+import {
+  changePin,
+  pinAddress,
+  visiblePins,
+  bookmarkPins,
+  appendBookmarks,
+} from "@t3tools/client-runtime/preview/pinned-apps";
 const decode = Schema.decodeUnknownSync(ClientSettingsSchema);
 const env = EnvironmentId.make("local");
 const profileId = DEFAULT_BROWSER_PROFILE_ID;
@@ -42,4 +48,20 @@ describe("pinned apps", () => {
     expect(() => changePin(settings, { ...app, profileId: "deleted" }, true)).toThrow();
     expect(visiblePins([{ ...app, url: "javascript:alert(1)" }], env, profileId)).toEqual([]);
   });
+});
+it("imports only unique HTTPS bookmarks and keeps existing names", () => {
+  const links = [
+    { href: app.url + "?key=secret#fragment", title: "Duplicate" },
+    { href: "https://other.test/?code=x", title: "Other" },
+    { href: "https://other.test/", title: "Other too" },
+    { href: "javascript:alert(1)", title: "Script" },
+    { href: "https://me:pass@other.test", title: "Inline credentials" },
+    { href: "file:///tmp/test", title: "Local file" },
+    { href: "//other.test/path", title: "Relative link" },
+  ];
+  const settings = changePin(DEFAULT_CLIENT_SETTINGS, app, true);
+  const pins = bookmarkPins(links, env, profileId, [app]);
+  expect(pins).toEqual([{ ...app, name: "Other", url: "https://other.test/" }]);
+  const next = appendBookmarks(settings, pins);
+  expect(appendBookmarks(next, pins).browserPinnedApps).toEqual([app, ...pins]);
 });
