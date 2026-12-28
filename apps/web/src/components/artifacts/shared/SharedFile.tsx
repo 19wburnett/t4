@@ -18,9 +18,7 @@ const viewer = <Props,>(load: () => Promise<{ readonly default: ComponentType<Pr
 const OfficeViewer = viewer(async () => ({
   default: (await import("~/components/files/OfficeFilePreview")).OfficeFilePreview,
 }));
-const TableViewer = viewer(async () => ({
-  default: (await import("~/components/files/DelimitedTablePreview")).DelimitedTablePreview,
-}));
+const TableViewer = viewer(() => import("~/components/files/LargeTextViewer"));
 const DiagramViewer = viewer(async () => ({
   default: (await import("~/components/files/MermaidFilePreview")).MermaidFilePreview,
 }));

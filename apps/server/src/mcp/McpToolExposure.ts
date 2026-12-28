@@ -13,7 +13,12 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   TOOL_SEARCH,
 ]);
 
-const PROXY_DIRECT_TOOLS: ReadonlySet<string> = new Set([...DIRECT_TOOLS, TOOL_CALL]);
+// Listed because output requests name it: an agent with its own `tool_search` only finds listed tools.
+const PROXY_DIRECT_TOOLS: ReadonlySet<string> = new Set([
+  ...DIRECT_TOOLS,
+  TOOL_CALL,
+  "t3_submit_output",
+]);
 
 const MAX_RESULTS = 10;
 // Domain queries can activate a full domain (e.g. 14 browser tools) in one search; deferred-proxy still enforces MAX_PROXY_SCHEMA_BYTES.

@@ -26,6 +26,7 @@ import { mSource, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
+import { hasUnseenPermissionDenial } from "./threadSettled.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
@@ -226,8 +227,10 @@ export interface EnvironmentThreadShell {
   readonly delegatedFrom: OrchestrationV2ThreadShell["delegatedFrom"] | null;
   /** A handoff to another provider or machine that is in progress or finished. */
   readonly handoff: NonNullable<OrchestrationV2ThreadShell["handoff"]> | null;
-  /** The workflow run that created this thread, when one did. */
-  readonly workflowRun: NonNullable<OrchestrationV2ThreadShell["workflowRun"]> | null;
+  /** The thread in a linked environment that this one continues, if it was moved here. */
+  readonly movedFrom?: OrchestrationV2ThreadShell["movedFrom"];
+  /** The workflow run this thread is an agent step of, if it is one. */
+  readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
   /** The AI employee this thread works as, by its record id in `company/agents/`. */
   readonly bot: OrchestrationV2ThreadShell["bot"] | null;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
@@ -318,7 +321,13 @@ export function delegatedChildIsWorking(thread: OrchestrationV2ThreadShell): boo
 export function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary | null {
   const parkAtIdle =
     backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
-    thread.status !== "failed";
+    // These need the user now, whatever still runs.
+    thread.status !== "failed" &&
+    !hasUnseenPermissionDenial({
+      source: thread,
+      latestRun: { completedAt: nullableIso(thread.latestRunCompletedAt ?? null) },
+      lastVisitedAt: nullableIso(thread.lastVisitedAt ?? null),
+    });
   // A provider-native subagent's work has no run; the server reports it as activity alone.
   if (thread.latestRunId === null && !parkAtIdle && thread.activityRunStatus == null) {
     return null;
@@ -416,6 +425,7 @@ export function presentThreadShell(
     linkOrigin: thread.linkOrigin ?? null,
     delegatedFrom: thread.delegatedFrom ?? null,
     handoff: thread.handoff ?? null,
+    movedFrom: thread.movedFrom,
     workflowRun: thread.workflowRun ?? null,
     bot: thread.bot ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,

@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WrappedRouteImport } from './routes/wrapped'
 import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as JoinRouteImport } from './routes/join'
@@ -66,6 +67,11 @@ import { Route as ChatCompanyProjectKeyRouteImport } from './routes/_chat.compan
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
 
+const WrappedRoute = WrappedRouteImport.update({
+  id: '/wrapped',
+  path: '/wrapped',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
@@ -364,6 +370,7 @@ export interface FileRoutesByFullPath {
   '/join': typeof JoinRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/artifacts': typeof ChatArtifactsRoute
   '/email': typeof ChatEmailRoute
   '/issues': typeof ChatIssuesRoute
@@ -420,6 +427,7 @@ export interface FileRoutesByTo {
   '/join': typeof JoinRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/artifacts': typeof ChatArtifactsRoute
   '/email': typeof ChatEmailRoute
   '/issues': typeof ChatIssuesRoute
@@ -479,6 +487,7 @@ export interface FileRoutesById {
   '/join': typeof JoinRoute
   '/pair': typeof PairRoute
   '/welcome': typeof WelcomeRoute
+  '/wrapped': typeof WrappedRoute
   '/_chat/artifacts': typeof ChatArtifactsRoute
   '/_chat/email': typeof ChatEmailRoute
   '/_chat/issues': typeof ChatIssuesRoute
@@ -539,6 +548,7 @@ export interface FileRouteTypes {
     | '/join'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/artifacts'
     | '/email'
     | '/issues'
@@ -595,6 +605,7 @@ export interface FileRouteTypes {
     | '/join'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/artifacts'
     | '/email'
     | '/issues'
@@ -653,6 +664,7 @@ export interface FileRouteTypes {
     | '/join'
     | '/pair'
     | '/welcome'
+    | '/wrapped'
     | '/_chat/artifacts'
     | '/_chat/email'
     | '/_chat/issues'
@@ -712,12 +724,20 @@ export interface RootRouteChildren {
   JoinRoute: typeof JoinRoute
   PairRoute: typeof PairRoute
   WelcomeRoute: typeof WelcomeRoute
+  WrappedRoute: typeof WrappedRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/wrapped': {
+      id: '/wrapped'
+      path: '/wrapped'
+      fullPath: '/wrapped'
+      preLoaderRoute: typeof WrappedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/welcome': {
       id: '/welcome'
       path: '/welcome'
@@ -1233,6 +1253,7 @@ const rootRouteChildren: RootRouteChildren = {
   JoinRoute: JoinRoute,
   PairRoute: PairRoute,
   WelcomeRoute: WelcomeRoute,
+  WrappedRoute: WrappedRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,
 }
