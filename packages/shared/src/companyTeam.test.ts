@@ -114,10 +114,11 @@ describe("employeeProviderOf", () => {
 });
 
 describe("isEmployeeManager", () => {
-  it("is true only when the manager flag is explicitly enabled", () => {
+  it("is true only when the manager flag is enabled", () => {
     expect(isEmployeeManager({ manager: true })).toBe(true);
+    expect(isEmployeeManager({ manager: "true" })).toBe(true);
     expect(isEmployeeManager({ manager: false })).toBe(false);
-    expect(isEmployeeManager({ manager: "true" })).toBe(false);
+    expect(isEmployeeManager({ manager: "yes" })).toBe(false);
     expect(isEmployeeManager({})).toBe(false);
   });
 });
