@@ -84,6 +84,19 @@ export const TeamSetPausedInput = Schema.Struct({
 });
 export type TeamSetPausedInput = typeof TeamSetPausedInput.Type;
 
+export const TeamState = Schema.Struct({
+  path: Schema.String,
+  contents: Schema.String,
+});
+export type TeamState = typeof TeamState.Type;
+
+export const TeamWriteStateInput = Schema.Struct({
+  ...TeamEmployeeInput.fields,
+  /** Plain markdown of active work only. Empty clears the state file. */
+  contents: Schema.String.check(Schema.isMaxLength(20_000)),
+});
+export type TeamWriteStateInput = typeof TeamWriteStateInput.Type;
+
 export const TeamFailure = Schema.Literals([
   "not_a_company",
   "unknown_employee",

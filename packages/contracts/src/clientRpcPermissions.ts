@@ -132,6 +132,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.teamHire]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamOpenChat]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamWriteState]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamAddDuty]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamSetPaused]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamLetGo]: AuthOrchestrationOperateScope,

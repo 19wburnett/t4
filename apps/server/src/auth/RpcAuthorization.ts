@@ -153,6 +153,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.companyBrainListRecords]: AuthFilesystemReadScope,
   [WS_METHODS.companyBrainReadRecord]: AuthFilesystemReadScope,
   [WS_METHODS.companyBrainSourceStatus]: AuthFilesystemReadScope,
+  // Working state is a markdown file in the company folder, alongside the employee's record.
+  [WS_METHODS.teamReadState]: AuthFilesystemReadScope,
   // Artifacts are files, so a viewer of threads alone cannot read them.
   [WS_METHODS.artifactsList]: AuthFilesystemReadScope,
   [WS_METHODS.artifactsGet]: AuthFilesystemReadScope,

@@ -610,7 +610,9 @@ import {
   TeamHireResult,
   TeamOpenChatInput,
   TeamSetPausedInput,
+  TeamState,
   TeamUpdateInput,
+  TeamWriteStateInput,
 } from "./team.ts";
 import {
   WebsiteAccessRpcError,
@@ -902,6 +904,8 @@ export const WS_METHODS = {
   teamHire: "team.hire",
   teamOpenChat: "team.openChat",
   teamUpdate: "team.update",
+  teamReadState: "team.readState",
+  teamWriteState: "team.writeState",
   teamAddDuty: "team.addDuty",
   teamSetPaused: "team.setPaused",
   teamLetGo: "team.letGo",
@@ -2070,6 +2074,18 @@ const WsTeamOpenChatRpc = Rpc.make(WS_METHODS.teamOpenChat, {
 const WsTeamUpdateRpc = Rpc.make(WS_METHODS.teamUpdate, {
   payload: TeamUpdateInput,
   success: CompanyBrainRecord,
+  error: teamErrors,
+});
+
+const WsTeamReadStateRpc = Rpc.make(WS_METHODS.teamReadState, {
+  payload: TeamEmployeeInput,
+  success: TeamState,
+  error: teamErrors,
+});
+
+const WsTeamWriteStateRpc = Rpc.make(WS_METHODS.teamWriteState, {
+  payload: TeamWriteStateInput,
+  success: TeamState,
   error: teamErrors,
 });
 
@@ -3864,6 +3880,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsTeamHireRpc,
   WsTeamOpenChatRpc,
   WsTeamUpdateRpc,
+  WsTeamReadStateRpc,
+  WsTeamWriteStateRpc,
   WsTeamAddDutyRpc,
   WsTeamSetPausedRpc,
   WsTeamLetGoRpc,

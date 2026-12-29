@@ -60,6 +60,13 @@ export function createTeamEnvironmentAtoms<R, E>(
     refreshTrigger: ({ environmentId, input }) =>
       workAtom(JSON.stringify([environmentId, input.recordId])),
   });
+  const state = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:team:state",
+    tag: WS_METHODS.teamReadState,
+    staleTimeMs: 5_000,
+    refreshTrigger: ({ environmentId, input }) =>
+      workAtom(JSON.stringify([environmentId, input.employeeId])),
+  });
   const refresh = (
     {
       environmentId,
@@ -83,10 +90,12 @@ export function createTeamEnvironmentAtoms<R, E>(
         };
         registry.refresh(brain.record(target));
         registry.refresh(file(target));
+        registry.refresh(state({ environmentId, input: { projectId, employeeId } }));
       }
     });
   return {
     file,
+    state,
     hire: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:team:hire",
       tag: WS_METHODS.teamHire,
@@ -104,6 +113,11 @@ export function createTeamEnvironmentAtoms<R, E>(
     update: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:team:update",
       tag: WS_METHODS.teamUpdate,
+      onSuccess: refresh,
+    }),
+    writeState: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:team:write-state",
+      tag: WS_METHODS.teamWriteState,
       onSuccess: refresh,
     }),
     addDuty: createEnvironmentRpcCommand(runtime, {

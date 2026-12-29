@@ -89,6 +89,8 @@ export const T4_WS_RPC_TAGS = [
   WS_METHODS.teamHire,
   WS_METHODS.teamOpenChat,
   WS_METHODS.teamUpdate,
+  WS_METHODS.teamReadState,
+  WS_METHODS.teamWriteState,
   WS_METHODS.teamAddDuty,
   WS_METHODS.teamSetPaused,
   WS_METHODS.teamLetGo,
@@ -350,6 +352,8 @@ export const layer = (options: {
         [WS_METHODS.teamHire]: (input) => manageTeam(team.hire(input)),
         [WS_METHODS.teamOpenChat]: (input) => manageTeam(team.openChat(input)),
         [WS_METHODS.teamUpdate]: (input) => manageTeam(team.update(input)),
+        [WS_METHODS.teamReadState]: (input) => team.readState(input),
+        [WS_METHODS.teamWriteState]: (input) => manageTeam(team.writeState(input)),
         [WS_METHODS.teamAddDuty]: (input) => manageTeam(team.addDuty(input).pipe(Effect.as({}))),
         [WS_METHODS.teamSetPaused]: (input) =>
           manageTeam(team.setPaused(input).pipe(Effect.as({}))),

@@ -142,6 +142,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.teamHire]: "team",
   [WS_METHODS.teamOpenChat]: "team",
   [WS_METHODS.teamUpdate]: "team",
+  [WS_METHODS.teamReadState]: "team",
+  [WS_METHODS.teamWriteState]: "team",
   [WS_METHODS.teamAddDuty]: "team",
   [WS_METHODS.teamSetPaused]: "team",
   [WS_METHODS.teamLetGo]: "team",

@@ -26,12 +26,15 @@ import {
   type TeamHireResult,
   type TeamOpenChatInput,
   type TeamSetPausedInput,
+  type TeamState,
   type TeamUpdateInput,
+  type TeamWriteStateInput,
 } from "@t3tools/contracts/team";
 import {
   changeMemory,
   employeeChatId,
   employeePolicyPlace,
+  employeeStatePath,
   MANAGER_FIELD,
   PAUSED_FIELD,
   pausedDuties,
@@ -44,8 +47,10 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 
@@ -57,6 +62,8 @@ import { userFacingDispatchErrorMessage } from "../../orchestration-v2/UserFacin
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
+import * as WorkspacePaths from "../../workspace/WorkspacePaths.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
 import { type EmployeeRef, employeesBehind, isSameEmployee } from "./whoseWork.ts";
@@ -92,6 +99,8 @@ export class Team extends Context.Service<
       input: TeamEmployeeInput,
     ) => Effect.Effect<OrchestrationV2ThreadShell | null, TeamError>;
     readonly update: (input: TeamUpdateInput) => Effect.Effect<CompanyBrainRecord, TeamError>;
+    readonly readState: (input: TeamEmployeeInput) => Effect.Effect<TeamState, TeamError>;
+    readonly writeState: (input: TeamWriteStateInput) => Effect.Effect<TeamState, TeamError>;
     readonly addDuty: (input: TeamAddDutyInput) => Effect.Effect<void, TeamError>;
     /** Stops their duties until they are started again. Their chat still answers. */
     readonly setPaused: (input: TeamSetPausedInput) => Effect.Effect<void, TeamError>;
@@ -116,6 +125,10 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const policy = yield* PolicyKernelService.PolicyKernelService;
   const notices = yield* ThreadNotices.ThreadNotices;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const workspaceFiles = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+  const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const random = yield* SecureRandom.SecureRandom;
   // Reading a file, changing it and saving it back must not interleave with another change.
   const edits = yield* Semaphore.make(1);
@@ -453,6 +466,51 @@ const make = Effect.gen(function* () {
     return saved;
   });
 
+  const readState: Team["Service"]["readState"] = Effect.fn("Team.readState")(function* (input) {
+    const company = yield* companyOf(input.projectId);
+    yield* readEmployee(company.id, input.employeeId);
+    const relativePath = employeeStatePath(input.employeeId);
+    const file = yield* workspaceFiles
+      .readFile({ cwd: company.workspaceRoot, relativePath, allowMissing: true })
+      .pipe(Effect.catch(storage("Could not read the employee's working state.")));
+    return { path: relativePath, contents: file.exists === false ? "" : file.contents };
+  });
+
+  const writeState: Team["Service"]["writeState"] = Effect.fn("Team.writeState")(function* (input) {
+    const company = yield* companyOf(input.projectId);
+    const relativePath = employeeStatePath(input.employeeId);
+    return yield* edits.withPermit(
+      Effect.gen(function* () {
+        yield* readEmployee(company.id, input.employeeId);
+        const { absolutePath } = yield* workspacePaths
+          .resolveRelativePathWithinRoot({
+            workspaceRoot: company.workspaceRoot,
+            relativePath,
+          })
+          .pipe(Effect.catch(storage("Could not locate the employee's working state.")));
+        const normalized = input.contents.replace(/\r\n/g, "\n");
+        if (normalized.trim() === "") {
+          yield* fileSystem.remove(absolutePath).pipe(
+            Effect.catchIf(
+              (error) => error.reason._tag === "NotFound",
+              () => Effect.void,
+            ),
+            Effect.catch(storage("Could not clear the employee's working state.")),
+          );
+          return { path: relativePath, contents: "" };
+        }
+        const saved = `${normalized.trimEnd()}\n`;
+        yield* fileSystem
+          .makeDirectory(path.dirname(absolutePath), { recursive: true })
+          .pipe(Effect.catch(storage("Could not save the employee's working state.")));
+        yield* fileSystem
+          .writeFileString(absolutePath, saved)
+          .pipe(Effect.catch(storage("Could not save the employee's working state.")));
+        return { path: relativePath, contents: saved };
+      }),
+    );
+  });
+
   const addDuty: Team["Service"]["addDuty"] = Effect.fn("Team.addDuty")(function* ({
     projectId,
     employeeId,
@@ -601,7 +659,8 @@ const make = Effect.gen(function* () {
     projectId: anyProjectId,
     employeeId,
   }) {
-    const { id: projectId } = yield* companyOf(anyProjectId);
+    const company = yield* companyOf(anyProjectId);
+    const { id: projectId } = company;
     const employee = yield* readEmployee(projectId, employeeId);
     const person = { companyId: projectId, id: employeeId };
     const { chat } = yield* findChat(projectId, employeeId);
@@ -642,9 +701,20 @@ const make = Effect.gen(function* () {
       Effect.catch(storage(`Could not remove ${employee.title}'s limits.`)),
     );
     yield* edits.withPermit(
-      brain
-        .deleteRecord({ projectId, collection: TEAM, recordId: employeeId })
-        .pipe(Effect.mapError(brainFailure)),
+      Effect.gen(function* () {
+        yield* brain
+          .deleteRecord({ projectId, collection: TEAM, recordId: employeeId })
+          .pipe(Effect.mapError(brainFailure));
+        const resolved = yield* workspacePaths
+          .resolveRelativePathWithinRoot({
+            workspaceRoot: company.workspaceRoot,
+            relativePath: employeeStatePath(employeeId),
+          })
+          .pipe(Effect.option);
+        if (Option.isSome(resolved)) {
+          yield* fileSystem.remove(resolved.value.absolutePath).pipe(Effect.ignore);
+        }
+      }),
     );
   }, Effect.uninterruptible);
 
@@ -655,6 +725,8 @@ const make = Effect.gen(function* () {
       return (yield* findChat((yield* companyOf(projectId)).id, employeeId)).chat;
     }),
     update,
+    readState,
+    writeState,
     addDuty,
     setPaused,
     letGo,

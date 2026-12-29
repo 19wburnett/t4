@@ -812,7 +812,7 @@ describe("EmployeeBriefing", () => {
   );
 
   it.effect("reads and refreshes the employee's working state markdown file", () =>
-    withTeam(({ team, briefing, fs, root }) =>
+    withTeam(({ team, briefing }) =>
       Effect.gen(function* () {
         const { employeeId, threadId } = yield* team.hire(bea);
         const thread = { id: threadId, projectId: company, bot: employeeId } as never;
@@ -825,14 +825,28 @@ describe("EmployeeBriefing", () => {
             duty: false,
             hosted: false,
           });
+        expect(yield* team.readState({ projectId: company, employeeId })).toEqual({
+          path: "company/state/bea.md",
+          contents: "",
+        });
         expect(yield* talk(1)).toContain("Nothing in progress yet.");
-        yield* fs.makeDirectory(`${root}/company/state`, { recursive: true });
-        yield* fs.writeFileString(
-          `${root}/company/state/${employeeId}.md`,
-          "## In progress\n- Checking HVAC addendum 2 for Fogo Omaha\n",
+        const saved = yield* team.writeState({
+          projectId: company,
+          employeeId,
+          contents: "## In progress\n- Checking HVAC addendum 2 for Fogo Omaha",
+        });
+        expect(saved.contents).toBe("## In progress\n- Checking HVAC addendum 2 for Fogo Omaha\n");
+        expect((yield* team.readState({ projectId: company, employeeId })).contents).toBe(
+          saved.contents,
         );
         const updated = yield* talk(2);
         expect(updated).toContain("Checking HVAC addendum 2 for Fogo Omaha");
+
+        // Clearing removes the file cleanly.
+        expect(
+          yield* team.writeState({ projectId: company, employeeId, contents: "   \n" }),
+        ).toEqual({ path: "company/state/bea.md", contents: "" });
+        expect(yield* talk(3)).toContain("Nothing in progress yet.");
       }),
     ),
   );

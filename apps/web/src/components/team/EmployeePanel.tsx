@@ -24,6 +24,7 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Textarea } from "../ui/textarea";
 import { EditJobDialog } from "./EditJobDialog";
 import { EmployeeDuties } from "./EmployeeDuties";
 import { EmployeeFace } from "./EmployeeFace";
@@ -71,6 +72,12 @@ function Profile(props: { readonly employee: TeamMember }) {
     teamEnvironment.file({
       environmentId,
       input: { projectId, collection: TEAM, recordId: employeeId },
+    }),
+  );
+  const workingState = useEnvironmentQuery(
+    teamEnvironment.state({
+      environmentId,
+      input: { projectId, employeeId },
     }),
   );
   const { job, memory } = readEmployeeFile(file.data?.body ?? "");
@@ -187,6 +194,12 @@ function Profile(props: { readonly employee: TeamMember }) {
         </header>
         {chat === null ? null : <Today employee={employee} chat={chat} nowMinute={nowMinute} />}
         <EmployeeDuties employee={employee} canChange={canChange} />
+        <WorkingState
+          employee={employee}
+          contents={workingState.data?.contents ?? ""}
+          loaded={workingState.data !== null}
+          canChange={canChange}
+        />
         <Memory
           employee={employee}
           memory={memory}
@@ -246,6 +259,114 @@ function Today(props: {
         stuck
       </T>
     </p>
+  );
+}
+
+function WorkingState(props: {
+  readonly employee: TeamMember;
+  readonly contents: string;
+  readonly loaded: boolean;
+  readonly canChange: boolean;
+}) {
+  const { environmentId, projectId, id: employeeId, name } = props.employee;
+  const gt = useGT();
+  const writeState = useAtomCommand(teamEnvironment.writeState, { reportFailure: false });
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const trimmed = props.contents.trim();
+
+  const save = async (next: string) => {
+    setBusy(true);
+    const result = await writeState({
+      environmentId,
+      input: { projectId, employeeId, contents: next },
+    });
+    setBusy(false);
+    if (result._tag === "Failure") {
+      reportTeamFailure(gt`Could not save ${{ name }}'s working state`, result);
+      return false;
+    }
+    setEditing(false);
+    return true;
+  };
+
+  return (
+    <PanelSection
+      title={<T context="active tasks an AI employee is working on">Working state</T>}
+      action={
+        props.canChange && !editing ? (
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Edit ${{ name }}'s working state`}
+            onClick={() => {
+              setDraft(props.contents);
+              setEditing(true);
+            }}
+          >
+            <PencilIcon />
+          </Button>
+        ) : null
+      }
+    >
+      {editing ? (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy) void save(draft);
+          }}
+        >
+          <Textarea
+            autoFocus
+            className="max-h-60 overflow-y-auto"
+            rows={6}
+            maxLength={20_000}
+            aria-label={gt`Working state`}
+            placeholder={gt`## In progress\n- ...`}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setEditing(false);
+            }}
+          />
+          <div className="flex items-center justify-end gap-1.5">
+            {trimmed !== "" ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => void save("")}
+              >
+                <T context="verb, empty the working state file">Clear</T>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setEditing(false)}
+            >
+              <T context="verb">Cancel</T>
+            </Button>
+            <Button type="submit" size="xs" disabled={busy}>
+              <T context="verb">Save</T>
+            </Button>
+          </div>
+        </form>
+      ) : trimmed === "" && props.loaded ? (
+        <p className="text-sm text-muted-foreground">
+          <T>Nothing in progress yet. They track active work here and clear items when done.</T>
+        </p>
+      ) : (
+        <p dir="auto" className="text-sm whitespace-pre-wrap text-foreground/85">
+          {trimmed}
+        </p>
+      )}
+    </PanelSection>
   );
 }
 
