@@ -13,6 +13,8 @@ export const Config = Schema.Struct({
     }),
   ),
   stripe: Schema.optionalKey(Required),
+  stripeMcpAccount: Schema.optionalKey(Required.check(Schema.isPattern(/^acct_[a-zA-Z0-9]+$/))),
+  mercuryMcpOrganization: Schema.optionalKey(identifier),
   mercury: Schema.optionalKey(Required),
   vercel: Schema.optionalKey(Schema.Struct({ teamId: identifier, token: Required })),
   // Older servers ignore this entire entry. An optional filter on "vercel" would import the whole team on downgrade.
@@ -38,7 +40,7 @@ export const Config = Schema.Struct({
 });
 export type Config = typeof Config.Type;
 type Qbo = NonNullable<Config["quickbooks"]>;
-type Period = { start: string; end: string; lastDay: string };
+export type Period = { start: string; end: string; lastDay: string };
 export type Request = (url: string, options: RequestInit) => Promise<string>;
 
 const object = (value: unknown) => {
@@ -120,18 +122,37 @@ export async function quickbooks(request: Request, period: Period, realmId: stri
 }
 
 export async function stripe(request: Request, period: Period, token: string) {
-  const query = new URLSearchParams({
-    limit: "100",
-    "created[gte]": String(Date.parse(iso(period.start)) / 1000),
-    "created[lt]": String(Date.parse(iso(period.end)) / 1000),
+  return stripePages(period, async ({ limit, created, starting_after }) => {
+    const query = new URLSearchParams({
+      limit: String(limit),
+      "created[gte]": String(created.gte),
+      "created[lt]": String(created.lt),
+    });
+    if (starting_after) query.set("starting_after", starting_after);
+    return parse(
+      await request("https://api.stripe.com/v1/balance_transactions?" + query, bearer(token)),
+    );
   });
+}
+
+export async function stripePages(
+  period: Period,
+  read: (params: {
+    limit: number;
+    created: { gte: number; lt: number };
+    starting_after?: string;
+  }) => Promise<Record<string, unknown>>,
+) {
+  const created = {
+    gte: Date.parse(iso(period.start)) / 1000,
+    lt: Date.parse(iso(period.end)) / 1000,
+  };
+  let cursor: string | undefined;
   let sales = 0,
     fees = 0;
   const seen = new Set<string>();
   for (let page = 0; page < 250; page++) {
-    const json = parse(
-      await request("https://api.stripe.com/v1/balance_transactions?" + query, bearer(token)),
-    );
+    const json = await read({ limit: 100, created, ...(cursor ? { starting_after: cursor } : {}) });
     const rows = list(json.data);
     for (const row of rows) {
       const id = required(row.id);
@@ -155,25 +176,44 @@ export async function stripe(request: Request, period: Period, token: string) {
     }
     if (json.has_more === false) return { sales: sales / 100, fees: fees / 100 };
     if (json.has_more !== true) throw new Error("Missing pagination");
-    query.set("starting_after", required(rows.at(-1)?.id));
+    cursor = required(rows.at(-1)?.id);
   }
   throw new Error("Too many pages");
 }
 
 export async function mercury(request: Request, period: Period, token: string) {
-  const query = new URLSearchParams({
-    limit: "500",
-    postedStart: iso(period.start),
-    postedEnd: iso(period.end),
-    status: "sent",
+  return mercuryPages(period, async (params) => {
+    const query = new URLSearchParams({ ...params, limit: String(params.limit) });
+    return parse(
+      await request("https://api.mercury.com/api/v1/transactions?" + query, bearer(token)),
+    );
   });
+}
+
+export async function mercuryPages(
+  period: Period,
+  read: (params: {
+    limit: number;
+    postedStart: string;
+    postedEnd: string;
+    status: string;
+    start_after?: string;
+  }) => Promise<Record<string, unknown>>,
+) {
+  const postedStart = iso(period.start),
+    postedEnd = iso(period.end);
+  let cursor: string | undefined;
   let inflow = 0,
     outflow = 0;
   const seen = new Set<string>();
   for (let page = 0; page < 100; page++) {
-    const json = parse(
-      await request("https://api.mercury.com/api/v1/transactions?" + query, bearer(token)),
-    );
+    const json = await read({
+      limit: 500,
+      postedStart,
+      postedEnd,
+      status: "sent",
+      ...(cursor ? { start_after: cursor } : {}),
+    });
     const rows = list(json.transactions);
     for (const row of rows) {
       const id = required(row.id);
@@ -192,7 +232,7 @@ export async function mercury(request: Request, period: Period, token: string) {
       else inflow += amount;
     }
     if (rows.length < 500) return { inflow: inflow / 100, outflow: outflow / 100 };
-    query.set("start_after", required(rows.at(-1)?.id));
+    cursor = required(rows.at(-1)?.id);
   }
   throw new Error("Too many pages");
 }

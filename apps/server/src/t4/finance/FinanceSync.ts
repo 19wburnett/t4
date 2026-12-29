@@ -12,6 +12,7 @@ import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import { forkParked } from "../../serverActivation.ts";
 import * as Providers from "./providers.ts";
+import { readMcp } from "./financeMcp.ts";
 
 const collection = CompanyBrainCollectionId.make("performance");
 const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Providers.Config));
@@ -63,6 +64,8 @@ const make = Effect.gen(function* () {
     let expected = saved;
     const config = yield* decode(saved);
     const { projectId, quickbooks, stripe, mercury, aws, googleCloud, supabase } = config;
+    if ((stripe && config.stripeMcpAccount) || (mercury && config.mercuryMcpOrganization))
+      return yield* Effect.fail("Conflicting financial sources");
     if (config.vercel && config.vercelProject)
       return yield* Effect.fail("Conflicting Vercel scopes");
     const vercel = config.vercelProject ?? config.vercel;
@@ -96,9 +99,9 @@ const make = Effect.gen(function* () {
       const month = period.start.slice(0, 7);
       const sources: Record<string, CompanyBrainFields> = {};
       const unavailable: string[] = [];
-      const collect = Effect.fn("FinanceSync.collect")(function* <E>(
+      const collect = Effect.fn("FinanceSync.collect")(function* <E, R>(
         name: string,
-        action: Effect.Effect<Record<string, number>, E>,
+        action: Effect.Effect<Record<string, number>, E, R>,
       ) {
         const result = yield* action.pipe(Effect.option);
         if (Option.isSome(result)) sources[name] = result.value;
@@ -117,6 +120,13 @@ const make = Effect.gen(function* () {
           Option.isSome(token)
             ? call(() => Providers.quickbooks(request, period, quickbooks.realmId, token.value))
             : Effect.fail("Authorization failed"),
+        );
+      if (config.stripeMcpAccount)
+        yield* collect("Stripe", readMcp(projectId, "stripe", config.stripeMcpAccount, period));
+      if (config.mercuryMcpOrganization)
+        yield* collect(
+          "Mercury",
+          readMcp(projectId, "mercury", config.mercuryMcpOrganization, period),
         );
       if (stripe)
         yield* collect(

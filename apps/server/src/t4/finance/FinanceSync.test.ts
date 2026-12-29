@@ -1,5 +1,7 @@
 import { describe, it, expect } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import type { ConnectorClient } from "../../connectors/connectorClient.ts";
+import { readMercury, readStripe } from "./financeMcp.ts";
 import * as FinanceSync from "./FinanceSync.ts";
 import * as Providers from "./providers.ts";
 
@@ -8,6 +10,87 @@ const period = { start: "2024-02-01", end: "2024-03-01", lastDay: "2024-02-29" }
 describe("monthly billing feeds", () => {
   it("uses exact UTC month boundaries, including leap years", () => {
     expect(FinanceSync.periods(DateTime.makeUnsafe("2024-03-31T23:56:00Z"))[1]).toEqual(period);
+  });
+  it("limits MCP reads to the selected live Stripe account and Mercury organization", async () => {
+    const client: ConnectorClient = {
+      close: async () => {},
+      listTools: async () => [
+        {
+          name: "list_available_accounts_or_orgs",
+          readOnly: true,
+          description: "",
+          inputSchema: {},
+        },
+        {
+          name: "listTransactions",
+          readOnly: true,
+          description: "",
+          inputSchema: { properties: { postedStart: {}, postedEnd: {}, status: {} } },
+        },
+      ],
+      callTool: async (name, args) => {
+        if (name === "list_available_accounts_or_orgs")
+          return {
+            content: [],
+            structuredContent: {
+              accounts: [
+                { stripe_context: "acct_A", livemode: true },
+                { stripe_context: "acct_B", livemode: false },
+              ],
+            },
+            isError: false,
+          };
+        if (name === "getOrganization")
+          return { content: [{ type: "text", text: '{"id":"org1"}' }], isError: false };
+        if (name === "stripe_api_read") {
+          expect(args).toMatchObject({
+            stripe_context: "acct_A",
+            livemode: true,
+            stripe_api_operation_id: "GetBalanceTransactions",
+            parameters: { created: { gte: 1706745600, lt: 1709251200 } },
+          });
+          return {
+            isError: false,
+            content: [],
+            structuredContent: {
+              has_more: false,
+              data: [
+                {
+                  created: 1706745600,
+                  id: "tx",
+                  currency: "usd",
+                  reporting_category: "charge",
+                  fee: 35,
+                  amount: 200,
+                },
+              ],
+            },
+          };
+        }
+        expect(name).toBe("listTransactions");
+        expect(args).toEqual({
+          postedStart: "2024-02-01T00:00:00Z",
+          postedEnd: "2024-03-01T00:00:00Z",
+          status: "sent",
+        });
+        return {
+          isError: false,
+          content: [],
+          structuredContent: {
+            transactions: [
+              { id: "tx", status: "sent", amount: -42, postedAt: "2024-02-18T12:00:00Z" },
+            ],
+          },
+        };
+      },
+    };
+    await expect(readStripe(client, "acct_B", period)).rejects.toThrow("live account");
+    await expect(readMercury(client, "other", period)).rejects.toThrow("organization");
+    expect(await readStripe(client, "acct_A", period)).toEqual({ sales: 2, fees: 0.35 });
+    expect(await readMercury(client, "org1", period)).toEqual({ inflow: 0, outflow: 42 });
+    await expect(
+      readMercury({ ...client, listTools: async () => [] }, "org1", period),
+    ).rejects.toThrow("Posted dates");
   });
   it("follows cursors and separates Stripe fees, refunded sales and payouts", async () => {
     const charge = {

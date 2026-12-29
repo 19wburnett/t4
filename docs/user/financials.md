@@ -6,6 +6,26 @@ before connecting a provider. The server saves totals, the time it checked
 and the names of unavailable sources. Credentials and individual transactions
 stay out of the shared records.
 
+## Use Stripe and Mercury through MCP
+
+QuickBooks is optional. Select the company project on the host where it runs.
+Under **Settings → Tools → This project's servers**, sign in to the official
+[Stripe](https://docs.stripe.com/mcp) and [Mercury](https://docs.mercury.com/docs/connecting-mercury-mcp)
+servers. Use read access for the company's live accounts. The server names
+must be `stripe` and `mercury`, with URLs `https://mcp.stripe.com` and
+`https://mcp.mercury.com/mcp` respectively.
+
+In the server configuration below, replace the `stripe` and `mercury`
+entries with `"stripeMcpAccount": "acct_..."` and
+`"mercuryMcpOrganization": "your-organization-id"`. Use the Stripe
+account ID and the Mercury organization ID, not a bank account number.
+The sync checks these identities before reading transactions. A different
+account, expired session or missing reporting permissions will mark that
+source unavailable. Sign in again under **Tools** if a session expires.
+
+Stripe sales and Mercury cash flows appear separately. For company profit
+and margin without QuickBooks, enter the month's revenue and costs manually.
+
 ## Set up the company server
 
 Sync is off by default. It supports one company per server and USD accounts.
