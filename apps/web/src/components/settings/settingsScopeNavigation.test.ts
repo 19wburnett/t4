@@ -90,6 +90,19 @@ describe("settings scope navigation", () => {
     );
   });
 
+  it.each(["", "mcp-failures"])("keeps old Tools links on the right section (%s)", (hash) => {
+    const location = { pathname: "/settings/tools", hash } as ParsedLocation;
+    expect(() => redirectSettingsEntry({ location })).toThrow(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          to: "/settings/connectors",
+          search: true,
+          hash: hash ? true : "mcp-servers",
+        }),
+      }),
+    );
+  });
+
   it("sends a root settings link to the page that holds its anchor", async () => {
     const root = createRootRoute();
     const settings = createRoute({

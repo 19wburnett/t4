@@ -119,6 +119,7 @@ import { ArtifactStore } from "../t4/artifacts/ArtifactStore.ts";
 import { ConnectorGuard } from "../t4/connectors/ConnectorGuard.ts";
 import { PolicyKernelService } from "../t4/policy/PolicyKernelService.ts";
 import { Team } from "../t4/team/Team.ts";
+import { TeamWork } from "../t4/team/TeamWork.ts";
 import { ThreadNotices } from "../t4/ThreadNotices.ts";
 import { WebsiteAccessService } from "../t4/websiteAccess/WebsiteAccessService.ts";
 import { BrowserCredentials } from "../browserCredentials/BrowserCredentials.ts";
@@ -338,6 +339,7 @@ const layerT4Services = Layer.mergeAll(
   Layer.mock(Connectors)({}),
   Layer.mock(PolicyKernelService)({}),
   Layer.mock(Team)({}),
+  Layer.mock(TeamWork)({}),
   Layer.mock(ThreadNotices)({}),
   Layer.mock(WebsiteAccessService)({}),
   Layer.mock(WorkspaceFileSystem)({}),
@@ -391,6 +393,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           ["request_secret", { "anthropic/alwaysLoad": true }],
           ["send_to_user", { "anthropic/alwaysLoad": true }],
           ["t4_memory", { "anthropic/alwaysLoad": true }],
+          ["t4_work", { "anthropic/alwaysLoad": true }],
         ]);
       }),
   );

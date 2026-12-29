@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { MissionControlPage } from "../components/team/MissionControlPage";
+import { OverviewPage } from "../components/team/OverviewPage";
 
 export const Route = createFileRoute("/_chat/team")({
-  component: MissionControlPage,
+  component: OverviewPage,
 });

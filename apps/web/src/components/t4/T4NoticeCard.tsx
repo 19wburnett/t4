@@ -6,7 +6,7 @@ import type { DecisionItemId, DecisionResolution } from "@t3tools/contracts/deci
 import type { T4NoticeAction } from "@t3tools/contracts/t4Notice";
 import { GOOGLE_SERVICE, unconnectedServices } from "@t3tools/shared/connectorServices";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { CheckIcon, ShieldIcon } from "lucide-react";
+import { CheckIcon, MessageCircleQuestionIcon, ShieldIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { newMessageId } from "~/lib/utils";
@@ -14,6 +14,7 @@ import { connectorEnvironment } from "~/state/connectors";
 import { decisionQueueEnvironment } from "~/state/decisionQueue";
 import { useThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
+import { teamEnvironment } from "~/state/team";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -22,6 +23,7 @@ import { WorkLogRow } from "../chat/WorkLog";
 import { ConnectorLogo } from "../settings/ConnectorLogo";
 import { MCP_CONNECTOR_PRESETS } from "../settings/connectorCatalog";
 import { useConnectorSignIn } from "../settings/useConnectorSignIn";
+import { OpenQuestion } from "../team/OpenQuestion";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
@@ -38,11 +40,14 @@ export function T4NoticeCard({
   action,
   ...notice
 }: NoticeProps & { readonly action: T4NoticeAction }) {
-  return action._tag === "connect" ? (
-    <ConnectCard {...notice} serviceId={action.service} />
-  ) : (
-    <DecisionCard {...notice} decisionId={action.decisionId} />
-  );
+  switch (action._tag) {
+    case "connect":
+      return <ConnectCard {...notice} serviceId={action.service} />;
+    case "decide":
+      return <DecisionCard {...notice} decisionId={action.decisionId} />;
+    case "answer":
+      return <QuestionCard {...notice} about={action} />;
+  }
 }
 
 function QuietRow({ icon, children }: { readonly icon: ReactNode; readonly children: ReactNode }) {
@@ -165,6 +170,30 @@ function ConnectCard({
         )}
       </p>
       {failure === null ? null : <p className="text-sm text-destructive-foreground">{failure}</p>}
+    </div>
+  );
+}
+
+/** What an AI employee needs to go on with something on their list. */
+function QuestionCard({
+  environmentId,
+  message,
+  about: { projectId, employeeId, itemId },
+}: NoticeProps & { readonly about: Extract<T4NoticeAction, { readonly _tag: "answer" }> }) {
+  const item = useEnvironmentQuery(teamEnvironment.board({ environmentId, input: { projectId } }))
+    .data?.employees.find((employee) => employee.employeeId === employeeId)
+    ?.work.find(({ id }) => id === itemId);
+  const canAnswer = useAtomValue(teamEnvironment.update.permissionAtom(environmentId));
+  if (item?.state !== "needs_owner" || !canAnswer) {
+    return (
+      <QuietRow icon={<MessageCircleQuestionIcon aria-hidden className="size-4" />}>
+        {message}
+      </QuietRow>
+    );
+  }
+  return (
+    <div data-v2-item-type="system_notice" className="my-1.5">
+      <OpenQuestion place={{ environmentId, projectId }} employeeId={employeeId} item={item} />
     </div>
   );
 }

@@ -108,7 +108,7 @@ import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem, wasCutOwingOutput } from "./runOutput.ts";
-import { isEmployeeChatId } from "@t3tools/shared/companyTeam";
+import { isEmployeeChatId, isEmployeeWorkChatId } from "@t3tools/shared/companyTeam";
 import { routineSpan } from "@t3tools/shared/observability";
 import {
   AuthOrchestrationOperateScope,
@@ -225,7 +225,7 @@ export const assertMemberMayChange = Effect.fn("ThreadManagement.assertMemberMay
     const shell = yield* getThreadShell(threadId).pipe(
       Effect.mapError(() => memberDenied("Could not check who started this thread.")),
     );
-    if (shell === null && isEmployeeChatId(threadId)) {
+    if (shell === null && (isEmployeeChatId(threadId) || isEmployeeWorkChatId(threadId))) {
       return yield* memberDenied(
         "Teammates can't start an AI employee's chat. Ask the owner or an admin.",
       );

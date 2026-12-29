@@ -1,7 +1,15 @@
 import { ProjectId, ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { CompanyBrainRecordId } from "@t3tools/contracts/companyBrain";
+import { ConnectorId } from "@t3tools/contracts/connectors";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
-import { EmployeeDuty, TeamHireInput } from "@t3tools/contracts/team";
+import {
+  EmployeeDuty,
+  EmployeeKpis,
+  EmployeeWorkday,
+  EmployeeWorkItemId,
+  EmployeeWorkState,
+  TeamHireInput,
+} from "@t3tools/contracts/team";
 import * as Schema from "effect/Schema";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as Tool from "effect/ai/Tool";
@@ -12,6 +20,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 import * as Team from "../../../t4/team/Team.ts";
+import * as TeamWork from "../../../t4/team/TeamWork.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const shared = {
@@ -24,6 +33,7 @@ const shared = {
     CompanyBrain.CompanyBrain,
     ProjectService.ProjectService,
     Team.Team,
+    TeamWork.TeamWork,
   ],
 };
 
@@ -48,10 +58,84 @@ const MemoryTool = Tool.make("t4_memory", {
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.employeesOnly);
 
+/** What the owner measures an employee by, and how much they do on their own. */
+const targets = {
+  numbers: Schema.optional(EmployeeKpis).annotate({
+    description: "All they are measured by, two or three.",
+  }),
+  workday: Schema.optional(EmployeeWorkday),
+  lead: Schema.optional(Schema.Boolean).annotate({
+    description: "Runs the team: hands out work, checks it, and answers questions before the user.",
+  }),
+};
+
+const workFields = {
+  state: Schema.optional(EmployeeWorkState).annotate({
+    description:
+      "now: T4 starts a round for it. later: comes back at `at`. waiting: on someone else, comes back at `at` or when they answer in `email`. needs_owner: note is your question. done: note says how you checked it.",
+  }),
+  at: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "ISO date and time with an offset.",
+  }),
+  note: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
+};
+
+const WorkTool = Tool.make("t4_work", {
+  ...shared,
+  description:
+    "Your list of open work, and the numbers you are measured by. T4 starts your next round by itself while something on it is now. Call it before your turn ends whenever you promised something, finished something, or wait for someone. Without arguments it shows the list.",
+  parameters: Schema.Struct({
+    add: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)).annotate({
+            description: "One result.",
+          }),
+          ...workFields,
+          email: Schema.optional(
+            Schema.Struct({ connectorId: ConnectorId, threadId: TrimmedNonEmptyString }),
+          ),
+          employee: Schema.optional(TrimmedNonEmptyString).annotate({
+            description: "A teammate, to put it on their list.",
+          }),
+        }),
+      ).check(Schema.isMaxLength(20)),
+    ),
+    change: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          id: EmployeeWorkItemId,
+          title: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(200))),
+          ...workFields,
+        }),
+      ).check(Schema.isMaxLength(20)),
+    ),
+    report: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          number: TrimmedNonEmptyString.annotate({ description: "Its name." }),
+          value: Schema.Finite.annotate({
+            description:
+              "What to add, or where it stands for one that is a reading: 80 for 80%, not how many.",
+          }),
+          evidence: TrimmedNonEmptyString.check(Schema.isMaxLength(500)).annotate({
+            description: "Who or what it was, or how many of how many, so anyone can check it.",
+          }),
+        }),
+      ).check(Schema.isMaxLength(20)),
+    ),
+  }),
+  success: Schema.Struct({ numbers: Schema.String, list: Schema.String }),
+})
+  .annotate(Tool.Title, "Change what you have to do")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.employeesOnly);
+
 const HireTool = Tool.make("t4_hire", {
   ...shared,
   description:
-    "Hire an AI employee for a company when the user asks: a job, a memory, one lasting chat, and duties that start by themselves.",
+    "Hire an AI employee for a company when the user asks: a job, numbers to reach, a memory, one lasting chat, and duties that start by themselves.",
   parameters: Schema.Struct({
     projectId: Schema.optional(ProjectId),
     name: TeamHireInput.fields.name,
@@ -69,6 +153,7 @@ const HireTool = Tool.make("t4_hire", {
         "Orchestrates teammates, pushes back on weak answers, and reviews high-stakes work.",
     }),
     duties: Schema.optional(Schema.Array(EmployeeDuty).check(Schema.isMaxLength(12))),
+    ...targets,
   }),
   success: Schema.Struct({
     employeeId: CompanyBrainRecordId,
@@ -85,18 +170,20 @@ const HireTool = Tool.make("t4_hire", {
 const EmployeeTool = Tool.make("t4_employee", {
   ...shared,
   description:
-    "Pause, resume or let go an AI employee when the user asks. Pausing stops their duties; they still answer. Letting go ends their duties and their chat and deletes what they remember.",
+    "Pause, resume, change or let go an AI employee when the user asks. Pausing stops all they do by themselves; they still answer. change sets the job, the numbers they are measured by, their workday, or who leads the team. Letting go ends their duties and their chat and deletes what they remember.",
   parameters: Schema.Struct({
     projectId: Schema.optional(ProjectId),
     employee: Schema.optional(TrimmedNonEmptyString).annotate({
       description: "Name or id. Default: you.",
     }),
-    action: Schema.Literals(["pause", "resume", "let_go"]),
+    action: Schema.Literals(["pause", "resume", "change", "let_go"]),
+    job: Schema.optional(TeamHireInput.fields.job).annotate({ description: "All of it." }),
+    ...targets,
   }),
   success: Schema.Struct({ message: Schema.String }),
 })
-  .annotate(Tool.Title, "Pause or let go an AI employee")
+  .annotate(Tool.Title, "Change, pause or let go an AI employee")
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromSubagents);
 
-export const TeamToolkit = Toolkit.make(MemoryTool, HireTool, EmployeeTool);
+export const TeamToolkit = Toolkit.make(MemoryTool, WorkTool, HireTool, EmployeeTool);

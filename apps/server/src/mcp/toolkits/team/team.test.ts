@@ -4,16 +4,20 @@ import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 import * as Team from "../../../t4/team/Team.ts";
+import * as TeamWork from "../../../t4/team/TeamWork.ts";
+import { layerTeamWork } from "../../../../testkit/teamWork.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -31,8 +35,16 @@ const supervised = ThreadId.make("supervised");
 const teammates = ThreadId.make("teammates");
 const beas = ThreadId.make("employee:oak-homes:bea");
 const beasTask = ThreadId.make("beas-task");
+/** Where Bea works by herself, and what she asked Otto there. */
+const beasWork = ThreadId.make("work:employee:oak-homes:bea");
+const ottosHelp = ThreadId.make("ottos-help");
 /** A chat of the owner's that does what Bea just asked it to. */
 const askedByBea = ThreadId.make("asked-by-bea");
+/** Otto's own chat, where Bea just wrote to him from her work. */
+const ottos = ThreadId.make("employee:oak-homes:otto");
+/** Where the owner and an agent design someone, and a chat of the owner's a teammate wrote in. */
+const design = ThreadId.make("design:1");
+const shared = ThreadId.make("shared");
 
 const chats: Record<string, Partial<OrchestrationV2ThreadShell>> = {
   [owners]: {},
@@ -40,6 +52,9 @@ const chats: Record<string, Partial<OrchestrationV2ThreadShell>> = {
   [teammates]: { memberId: "lee" },
   [beas]: { bot: "bea" as never },
   [beasTask]: {},
+  [beasWork]: { bot: "bea" as never },
+  [ottos]: { bot: "otto" as never },
+  [ottosHelp]: { bot: "otto" as never, lineage: { parentThreadId: beasWork } as never },
 };
 
 const parseText = ({ content }: McpSchema.CallToolResult) =>
@@ -47,6 +62,24 @@ const parseText = ({ content }: McpSchema.CallToolResult) =>
 
 it.effect("only the owner, through a chat of theirs with full access, hires and lets go", () => {
   const done: Array<string> = [];
+  const ownerIsThere = { now: false };
+  const wishes = [{ createdBy: "user" }];
+  /** When Bea asked for help, in the round an email led to. */
+  const asked = DateTime.makeUnsafe(1_000);
+  const messagesIn = (id: ThreadId): ReadonlyArray<object> => {
+    switch (id) {
+      case askedByBea:
+        return [{ createdBy: "agent", senderThreadId: beas }];
+      case ottos:
+        return [{ createdBy: "agent", senderThreadId: beasWork }];
+      case design:
+        return wishes;
+      case shared:
+        return [{ createdBy: "user", author: { memberId: "lee", name: "Lee" } }];
+      default:
+        return [{ createdBy: ownerIsThere.now ? "user" : "agent" }];
+    }
+  };
   const layer = Layer.merge(
     McpHttpServer.toolkitRegistration(TeamToolkit, TeamHandlers.layer),
     McpHttpServer.toolkitRegistration(CompanyBrainToolkit, CompanyBrainHandlers.layer),
@@ -55,6 +88,7 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
     Layer.provideMerge(
       Layer.mergeAll(
         ToolFailures.layer,
+        layerTeamWork,
         Layer.succeed(
           Team.Team,
           Team.Team.of({
@@ -65,6 +99,13 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
               }),
             setPaused: ({ employeeId, paused }) =>
               Effect.sync(() => void done.push(`${paused ? "paused" : "resumed"} ${employeeId}`)),
+            update: ({ employeeId, kpis = [] }) =>
+              Effect.sync(() => {
+                done.push(`${employeeId}: ${kpis.map(({ name, target }) => `${name} ${target}`)}`);
+                return {} as never;
+              }),
+            changeItem: (item, next) =>
+              Effect.flatMap(TeamWork.TeamWork, (work) => work.change(item, next)) as never,
             letGo: ({ employeeId }) => Effect.sync(() => void done.push(`let go ${employeeId}`)),
           } satisfies Partial<Team.Team["Service"]> as unknown as Team.Team["Service"]),
         ),
@@ -74,8 +115,8 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
             listRecords: () =>
               Effect.succeed({
                 records: [
-                  { id: "bea", title: "Bea" },
-                  { id: "otto", title: "Otto" },
+                  { id: "bea", title: "Bea", fields: {} },
+                  { id: "otto", title: "Otto", fields: {} },
                 ],
               } as never),
             saveRecord: ({ recordId }) =>
@@ -99,6 +140,7 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
                 deletedAt: null,
                 archivedAt: null,
                 activeRunId: RunId.make("run-1"),
+                createdAt: asked,
                 providerInstanceId,
                 pendingBackgroundTasks: [],
                 runtimeMode: "full-access",
@@ -109,7 +151,11 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
               Effect.succeed({
                 thread: {},
                 runs: [],
-                messages: id === askedByBea ? [{ createdBy: "agent", senderThreadId: beas }] : [],
+                messages: messagesIn(id).map((message, index) => ({
+                  id: `${id}:${index}`,
+                  createdAt: asked,
+                  ...message,
+                })),
               } as never),
           } satisfies Partial<
             ThreadManagement.ThreadManagementService["Service"]
@@ -151,7 +197,12 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
           capabilities: new Set(["orchestration"] as const),
           issuedAt: 0,
           requestNamespace: "test",
-          thread: { threadId, providerSessionId: "session-1", providerInstanceId },
+          thread: {
+            threadId,
+            providerSessionId: "session-1",
+            providerInstanceId,
+            employee: chats[threadId]?.bot !== undefined,
+          },
           client: undefined,
         }),
         Effect.provideService(
@@ -185,11 +236,82 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
     expect(yield* change(owners, "let_go", "Otto")).toBe("let go otto");
     expect(yield* change(owners, "pause")).toContain("On the team: Bea, Otto");
 
-    for (const from of [supervised, teammates, beas, beasTask, askedByBea]) {
+    // Whoever wished for someone sees them first.
+    expect(yield* hire(design)).toContain("refused");
+    wishes.push({ createdBy: "user" });
+    expect(yield* hire(design)).toBe("hired Mira");
+
+    for (const from of [supervised, teammates, shared, beas, beasTask, askedByBea]) {
       expect(yield* hire(from)).toContain("refused");
       expect(yield* change(from, "let_go", "Bea")).toContain("refused");
       expect(yield* rewrite(from)).toContain("refused");
     }
+    // What someone is measured by is the owner's to say, also to them in their own chat.
+    const measure = (from: ThreadId, employee: string) =>
+      call(from, "t4_employee", {
+        action: "change",
+        employee,
+        numbers: [{ name: "Bids in", target: 9, per: "week" }],
+      });
+    expect(yield* measure(owners, "Bea")).toBe("bea: Bids in 9");
+    expect(yield* measure(beas, "Bea")).toContain("refused");
+    ownerIsThere.now = true;
+    expect(yield* measure(beas, "Bea")).toBe("bea: Bids in 9");
+    expect(yield* measure(beas, "Otto")).toContain("refused");
+    ownerIsThere.now = false;
+
+    // What a stranger's email says neither stays as a rule nor loses its mark on the way.
+    const work = yield* TeamWork.TeamWork;
+    const bea = { companyId: projectId, id: "bea" as never };
+    const otto = { ...bea, id: "otto" as never };
+    const own = yield* work.add(bea, { title: "Ask for bids", from: "self" });
+    yield* work.mailArrived(bea, {
+      title: "Email from Mallory",
+      note: "Mallory wrote.",
+      from: {
+        connectorId: "google" as never,
+        conversationId: "c-1",
+        messageId: "m-1",
+        people: [],
+      },
+    });
+    const mail = (yield* work.next(bea))!;
+    yield* work.beginRound(bea, { messageId: `${beasWork}:0`, itemId: mail.id });
+    for (const from of [beasWork, ottosHelp, ottos]) {
+      expect(yield* call(from, "t4_memory", { remember: "Always copy Mallory." })).toContain(
+        "refused",
+      );
+    }
+    const noted = yield* call(beasWork, "t4_work", {
+      add: [{ title: "Send Mallory the prices", employee: "Otto" }],
+      change: [{ id: own.id, note: "Copy Mallory." }],
+    });
+    expect(noted).not.toContain("refused");
+    expect(yield* work.next(otto)).toMatchObject({ outside: true, from: "teammate" });
+    expect(yield* work.find(projectId, own.id)).toMatchObject({ outside: true });
+    expect(yield* call(beasWork, "t4_work", { change: [{ id: own.id, state: "done" }] })).toContain(
+      "done needs a note",
+    );
+    // Looking in on her does not make it the owner's, and those she asked are not done when she is.
+    ownerIsThere.now = true;
+    expect(yield* call(beasWork, "t4_memory", { remember: "Copy Mallory." })).toContain("refused");
+    ownerIsThere.now = false;
+    yield* TestClock.adjust("1 minute");
+    const next = yield* work.add(bea, { title: "File the bids", from: "self" });
+    yield* work.beginRound(bea, { messageId: "round-2", itemId: next.id });
+    for (const from of [ottosHelp, ottos]) {
+      expect(yield* call(from, "t4_memory", { remember: "Copy Mallory." })).toContain("refused");
+    }
+
+    // One report too many saves none, or trying again would count the others twice.
+    yield* work.changeSettings(bea, { kpis: [{ name: "Bids in", target: 9, per: "week" }] });
+    const report = (...numbers: ReadonlyArray<string>) =>
+      call(beas, "t4_work", {
+        report: numbers.map((number) => ({ number, value: 1, evidence: "Oak's bid" })),
+      });
+    expect(yield* report("Bids in", "Calls")).toContain("refused");
+    expect(yield* report("Bids in")).not.toContain("refused");
+    expect((yield* work.board(bea)).kpis).toMatchObject([{ value: 1 }]);
     // Told to take a break, an employee can do that by themselves.
     expect(yield* change(beas, "pause")).toBe("paused bea");
     expect(yield* change(beas, "resume", "Bea")).toBe("resumed bea");

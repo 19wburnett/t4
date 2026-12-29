@@ -1,4 +1,5 @@
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CompanyBrainRecordId } from "@t3tools/contracts/companyBrain";
 import { ConnectorError, ConnectorId } from "@t3tools/contracts/connectors";
 import {
   type BoundaryPolicyMode,
@@ -6,6 +7,7 @@ import {
   DecisionQueueError,
   type DecisionResolution,
 } from "@t3tools/contracts/decisionQueue";
+import { EmployeeWorkItemId } from "@t3tools/contracts/team";
 import { employeePolicyPlace } from "@t3tools/shared/companyTeam";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -23,6 +25,7 @@ import { googleMissingArguments } from "../../connectors/google/googleTools.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import { computePayloadHash } from "../policy/canonicalJson.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
+import * as TeamWork from "../team/TeamWork.ts";
 import type { EmployeeRef } from "../team/whoseWork.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
 import {
@@ -37,6 +40,10 @@ const HeldCall = Schema.fromJsonString(
     connectorId: ConnectorId,
     tool: Schema.String,
     arguments: Schema.Record(Schema.String, Schema.Unknown),
+    /** The AI employee who asked, who gets the answers to an email. */
+    employee: Schema.optionalKey(Schema.Struct({ companyId: ProjectId, id: CompanyBrainRecordId })),
+    /** What on their list it is for. */
+    itemId: Schema.optionalKey(EmployeeWorkItemId),
   }),
 );
 type HeldCall = typeof HeldCall.Type;
@@ -62,7 +69,35 @@ export interface ConnectorCall extends HeldCall {
   readonly projectId: ProjectId | null;
   /** The AI employees whose work this is, wherever the chat is that does it. */
   readonly employees?: ReadonlyArray<EmployeeRef> | undefined;
+  /** A stranger's email led to this, so the owner decides even where they need not be asked. */
+  readonly outside?: boolean | undefined;
 }
+
+/** What Gmail says about an email it sent. */
+const SentMail = Schema.fromJsonString(Schema.Struct({ threadId: Schema.String }));
+const decodeSentMail = Schema.decodeUnknownOption(SentMail);
+
+/** Whether a call writes to people in a new conversation. A blank `threadId` is none. */
+export const startsConversation = ({
+  tool,
+  arguments: { threadId },
+}: Pick<HeldCall, "tool" | "arguments">) =>
+  tool === "gmail_send" && (typeof threadId !== "string" || threadId.trim() === "");
+
+/** The conversation an email went out in, from the result of the call that sent it. */
+export const sentConversation = (
+  { tool }: Pick<HeldCall, "tool">,
+  { content, isError }: UpstreamCallResult,
+): string | null => {
+  if (tool !== "gmail_send" || isError) return null;
+  const [said] = content;
+  return Predicate.hasProperty(said, "text")
+    ? Option.match(decodeSentMail(said.text), {
+        onNone: () => null,
+        onSome: ({ threadId }) => threadId,
+      })
+    : null;
+};
 
 export type ConnectorReview =
   | { readonly _tag: "allowed" }
@@ -164,6 +199,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const notices = yield* ThreadNotices.ThreadNotices;
   const digest = yield* Digest.Digest;
+  const teamWork = yield* TeamWork.TeamWork;
 
   const hashOf = ({ connectorId, tool, arguments: args }: HeldCall) =>
     computePayloadHash({ connectorId, tool, arguments: args }).pipe(
@@ -269,7 +305,8 @@ const make = Effect.gen(function* () {
     }
     // A question about a draft or the owner's own calendar would only train them to say yes.
     const onlyOwnerSees = action.reach === "own" && effectiveMode === "ask-before-changes";
-    return decision === "allow" || onlyOwnerSees
+    const decides = call.outside === true && action.reach === "others";
+    return (decision === "allow" && !decides) || onlyOwnerSees
       ? ({ _tag: "allowed" } as const)
       : ({
           _tag: "ask",
@@ -330,7 +367,7 @@ const make = Effect.gen(function* () {
   });
 
   const hold: ConnectorGuard["Service"]["hold"] = Effect.fn("ConnectorGuard.hold")(function* ({
-    call: { connectorId, tool, arguments: args },
+    call: { connectorId, tool, arguments: args, employees = [], itemId },
     review,
     threadId,
     agent,
@@ -354,9 +391,13 @@ const make = Effect.gen(function* () {
       proposedAction: action.summary,
       payloadPreview: action.preview,
       payloadHash: hash,
-      privateContent: yield* encodeHeldCall({ connectorId, tool, arguments: args }).pipe(
-        Effect.orDie,
-      ),
+      privateContent: yield* encodeHeldCall({
+        connectorId,
+        tool,
+        arguments: args,
+        ...(employees[0] === undefined ? {} : { employee: employees[0] }),
+        ...(itemId === undefined ? {} : { itemId }),
+      }).pipe(Effect.orDie),
     });
     yield* tell(decision, {
       title: "Waiting for your OK",
@@ -400,6 +441,20 @@ const make = Effect.gen(function* () {
     );
     if (result.isError) {
       return yield* new DecisionQueueError({ reason: "blocked", message: failureText(result) });
+    }
+    const conversationId = sentConversation(call, result);
+    if (call.employee !== undefined && conversationId !== null) {
+      yield* (
+        teamWork
+          .noteMail(call.employee, {
+            connectorId: call.connectorId,
+            conversationId,
+            started: startsConversation(call),
+            itemId: call.itemId ?? null,
+          })
+          // It is sent. An answer nobody is woken for is still in the mailbox.
+          .pipe(Effect.ignore)
+      );
     }
     return claimed;
   });

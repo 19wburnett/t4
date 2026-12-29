@@ -34,6 +34,12 @@ export const MCP_CONNECTOR_SERVICES = [
     covers: "customers, payments and subscriptions",
   },
   {
+    id: "mercury",
+    name: "Mercury",
+    url: "https://mcp.mercury.com/mcp",
+    covers: "bank accounts, balances and transactions",
+  },
+  {
     id: "vercel",
     name: "Vercel",
     url: "https://mcp.vercel.com",

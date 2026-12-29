@@ -1,10 +1,11 @@
 import type { Connector, ConnectorAuthInput } from "@t3tools/contracts/connectors";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import * as Redacted from "effect/Redacted";
 import { msg, part, plural, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronDownIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { m } from "~/t4/messages";
 import { cn } from "~/lib/utils";
@@ -50,7 +51,7 @@ import {
   useConnectorSignIn,
 } from "./useConnectorSignIn";
 
-export function ConnectorsSettingsPanel() {
+export function ConnectorsSettingsPanel({ children }: { children?: ReactNode }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const { environment } = useSettingsScope();
@@ -60,7 +61,9 @@ export function ConnectorsSettingsPanel() {
         <EnvironmentConnectors
           key={environment.environmentId}
           environmentId={environment.environmentId}
-        />
+        >
+          {children}
+        </EnvironmentConnectors>
       ) : (
         <SettingsSection {...searchableSetting("connectors")}>
           <SettingsRow
@@ -73,9 +76,16 @@ export function ConnectorsSettingsPanel() {
   );
 }
 
-function EnvironmentConnectors({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function EnvironmentConnectors({
+  environmentId,
+  children,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly children?: ReactNode;
+}) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
+  const navigate = useNavigate();
   const connectors = useEnvironmentQuery(connectorEnvironment.list({ environmentId, input: {} }));
   const canManage = useAtomValue(connectorEnvironment.save.permissionAtom(environmentId));
   const [dialog, setDialog] = useState<{
@@ -97,35 +107,43 @@ function EnvironmentConnectors({ environmentId }: { readonly environmentId: Envi
         });
       }
     });
-  const connectPreset = (preset: McpConnectorPreset, existing?: Connector) =>
-    void signIn
-      .start({
-        ...(existing ? { connectorId: existing.id } : {}),
-        name: preset.name,
-        url: preset.url,
-      })
-      .then((failure) => {
-        if (failure !== null) {
-          toastManager.add({
-            type: "error",
-            title: m(msg`${{ service: preset.name }} not connected`),
-            description: failure,
-          });
-        }
-      });
+  const connectService = (target: OAuthSignInTarget) =>
+    void signIn.start(target).then((failure) => {
+      if (failure !== null) {
+        toastManager.add({
+          type: "error",
+          title: m(msg`${{ service: target.name }} not connected`),
+          description: failure,
+        });
+      }
+    });
 
   return (
     <>
-      <MuseTokenSettings environmentId={environmentId} />
       <SettingsSection
         {...searchableSetting("connectors")}
+        description={gt`Shared on this machine. Choose which projects can use each connector.`}
         headerAction={
-          canManage ? (
-            <Button size="xs" variant="outline" onClick={() => openDialog(null)}>
-              <PlusIcon className="size-3" aria-hidden />
-              <T>Add connector</T>
-            </Button>
-          ) : null
+          <div className="flex flex-wrap gap-2">
+            {children ? (
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() =>
+                  void navigate({ hash: "mcp-servers", replace: true, resetScroll: false })
+                }
+              >
+                <T>MCP servers</T>
+                <ChevronDownIcon aria-hidden />
+              </Button>
+            ) : null}
+            {canManage ? (
+              <Button size="xs" variant="outline" onClick={() => openDialog(null)}>
+                <PlusIcon className="size-3" aria-hidden />
+                <T>Add connector</T>
+              </Button>
+            ) : null}
+          </div>
         }
       >
         {signIn.status === "waiting" ? (
@@ -176,6 +194,8 @@ function EnvironmentConnectors({ environmentId }: { readonly environmentId: Envi
               environmentId={environmentId}
               connector={connector}
               canManage={canManage}
+              onReconnect={connectService}
+              signingIn={signIn.status !== "idle"}
               onEdit={() =>
                 connector.source._tag === "google" ? connectGoogle() : openDialog(connector)
               }
@@ -189,9 +209,11 @@ function EnvironmentConnectors({ environmentId }: { readonly environmentId: Envi
           signInStatus={signIn.status}
           signInService={signIn.service}
           onConnectGoogle={connectGoogle}
-          onConnectPreset={connectPreset}
+          onConnectPreset={({ name, url }) => connectService({ name, url })}
         />
       ) : null}
+      {children}
+      <MuseTokenSettings environmentId={environmentId} />
       <WebsiteAccessSettingsSection environmentId={environmentId} />
       {canManage ? (
         <ConnectorDialog
@@ -211,6 +233,8 @@ function ConnectorRow(props: {
   readonly environmentId: EnvironmentId;
   readonly connector: Connector;
   readonly canManage: boolean;
+  readonly onReconnect: (target: OAuthSignInTarget) => void;
+  readonly signingIn: boolean;
   readonly onEdit: () => void;
 }) {
   const gt = useGT();
@@ -221,6 +245,12 @@ function ConnectorRow(props: {
   const [toolsOpen, setToolsOpen] = useState(false);
   const target = { environmentId: props.environmentId, input: { connectorId: connector.id } };
   const toolCount = connector.tools.length;
+  const reconnect =
+    connector.source._tag === "mcp" &&
+    connector.source.auth._tag === "oauth" &&
+    connector.health._tag === "error"
+      ? { connectorId: connector.id, name: connector.name, url: connector.source.url }
+      : null;
 
   const confirmRemove = async () => {
     const confirmed = await ensureLocalApi().dialogs.confirm(
@@ -283,6 +313,16 @@ Agents lose its tools and its saved credentials are deleted from this machine.`,
                 >
                   {refreshing ? <Spinner /> : <RefreshCwIcon aria-hidden />}
                 </Button>
+                {reconnect ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={props.signingIn}
+                    onClick={() => props.onReconnect(reconnect)}
+                  >
+                    <T context="verb">Reconnect</T>
+                  </Button>
+                ) : null}
                 <Button size="xs" variant="ghost" onClick={props.onEdit}>
                   {connector.source._tag === "google" ? (
                     <T context="verb">Reconnect</T>
@@ -578,7 +618,7 @@ function QuickConnectSection(props: {
   readonly signInStatus: ConnectorSignInState["status"];
   readonly signInService: string;
   readonly onConnectGoogle: () => void;
-  readonly onConnectPreset: (preset: McpConnectorPreset, existing?: Connector) => void;
+  readonly onConnectPreset: (preset: McpConnectorPreset) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -586,67 +626,73 @@ function QuickConnectSection(props: {
   const googleConnected = props.connectors.some((connector) => connector.source._tag === "google");
 
   return (
-    <SettingsSection title={gt`Quick connect`}>
-      <SettingsRow
-        icon={<ConnectorLogo brand="google" />}
-        title={
-          <span className="flex min-w-0 items-center gap-2">
-            {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
-            <span className="min-w-0 truncate">Google</span>
-            {googleConnected ? (
-              <Badge variant="secondary">
-                <T context="status">Connected</T>
-              </Badge>
-            ) : null}
-          </span>
-        }
-        description={gt`Gmail, Calendar, Drive, Docs, and Contacts`}
-        control={
-          <Button size="xs" variant="outline" disabled={busy} onClick={props.onConnectGoogle}>
-            {busy && props.signInService === "Google" ? <Spinner /> : null}
-            {googleConnected ? <T>Add account</T> : <T>Connect Google</T>}
-          </Button>
-        }
-      />
-      {MCP_CONNECTOR_PRESETS.map((preset) => {
-        const existing = findMatchingPresetConnector(preset, props.connectors);
-        const healthy = existing !== undefined && existing.health._tag === "ok";
-        const connecting = busy && props.signInService === preset.name;
-        return (
-          <SettingsRow
-            key={preset.id}
-            icon={<ConnectorLogo brand={preset.id} />}
-            title={
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 truncate">{preset.name}</span>
-                {existing?.health._tag === "error" ? (
-                  <Badge variant="error">
-                    <T context="status">Not working</T>
-                  </Badge>
-                ) : null}
-              </span>
-            }
-            description={messages(preset.description)}
-            control={
-              healthy ? (
-                <Badge variant="secondary">
-                  <T context="status">Connected</T>
-                </Badge>
-              ) : (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => props.onConnectPreset(preset, existing)}
-                >
-                  {connecting ? <Spinner /> : null}
-                  {existing ? <T context="verb">Reconnect</T> : <T context="verb">Connect</T>}
-                </Button>
-              )
-            }
-          />
-        );
-      })}
+    <SettingsSection
+      id="quick-connect"
+      title={gt`Quick connect`}
+      variant="plain"
+      className="@container/catalog"
+    >
+      <div className="grid gap-2 @min-[37rem]/catalog:grid-cols-2">
+        <ServiceCard
+          brand="google"
+          name="Google"
+          description={gt`Gmail, Calendar, Drive, Docs, and Contacts`}
+          busy={busy}
+          connecting={busy && props.signInService === "Google"}
+          onConnect={props.onConnectGoogle}
+          label={googleConnected ? <T>Add account</T> : <T>Connect Google</T>}
+        />
+        {MCP_CONNECTOR_PRESETS.map((preset) =>
+          findMatchingPresetConnector(preset, props.connectors) ? null : (
+            <ServiceCard
+              key={preset.id}
+              brand={preset.id}
+              name={preset.name}
+              description={messages(preset.description)}
+              busy={busy}
+              connecting={busy && props.signInService === preset.name}
+              onConnect={() => props.onConnectPreset(preset)}
+              label={<T context="verb">Connect</T>}
+            />
+          ),
+        )}
+      </div>
     </SettingsSection>
+  );
+}
+
+function ServiceCard({
+  brand,
+  name,
+  description,
+  busy,
+  connecting,
+  onConnect,
+  label,
+}: {
+  brand: "google" | McpConnectorPreset["id"];
+  name: string;
+  description: string;
+  busy: boolean;
+  connecting: boolean;
+  onConnect: () => void;
+  label: ReactNode;
+}) {
+  return (
+    <div
+      data-slot="settings-row"
+      className="flex min-w-0 items-center gap-3 rounded-xl border border-border/60 bg-card/40 p-3"
+    >
+      <ConnectorLogo brand={brand} />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium">{name}</div>
+        <div className="text-xs text-muted-foreground">{description}</div>
+      </div>
+      <Button size="xs" variant="outline" disabled={busy} onClick={onConnect}>
+        {connecting ? <Spinner /> : null}
+        {label}
+        {brand !== "google" ? <span className="sr-only">{name}</span> : null}
+      </Button>
+    </div>
   );
 }

@@ -123,7 +123,7 @@ describe("ConnectorsSettingsPanel quick connect", () => {
     resetMocks();
     mocks.startOAuthSignIn.mockResolvedValue(
       Exit.succeed({
-        authUrl: "https://mcp.linear.app/authorize?state=abc",
+        authUrl: "https://mcp.mercury.com/authorize?state=abc",
         state: "abc",
       }),
     );
@@ -146,24 +146,24 @@ describe("ConnectorsSettingsPanel quick connect", () => {
       .element()
       .closest('[data-slot="settings-row"]')!;
     expect(googleRow.querySelector('[data-connector-brand="google"] svg')).not.toBeNull();
-    const connectButton = linearRow.querySelector("button")!;
+    const connectButton = page.getByRole("button", { name: "Connect Mercury" });
     await userEvent.click(connectButton);
 
     expect(mocks.startOAuthSignIn).toHaveBeenCalledWith({
       environmentId,
       input: {
-        name: "Linear",
-        url: "https://mcp.linear.app/mcp",
+        name: "Mercury",
+        url: "https://mcp.mercury.com/mcp",
         httpBaseUrl: "http://127.0.0.1:3773",
       },
     });
-    expect(mocks.openExternal).toHaveBeenCalledWith("https://mcp.linear.app/authorize?state=abc");
+    expect(mocks.openExternal).toHaveBeenCalledWith("https://mcp.mercury.com/authorize?state=abc");
     await expect
-      .element(page.getByText("Finish signing in to Linear in the tab that opened."))
+      .element(page.getByText("Finish signing in to Mercury in the tab that opened."))
       .toBeVisible();
   });
 
-  it("marks healthy presets as Connected and errored presets with Reconnect", async () => {
+  it("shows saved services only once and lets the owner reconnect a failed sign-in", async () => {
     resetMocks([
       makeMcpConnector("linear-1111", "Linear", "https://mcp.linear.app/mcp/"),
       makeMcpConnector("notion-2222", "Notion", "https://mcp.notion.com/mcp", {
@@ -187,19 +187,10 @@ describe("ConnectorsSettingsPanel quick connect", () => {
       .closest('[data-slot="settings-row"]')!;
     expect(savedCustomRow.querySelector('[data-connector-brand="custom"] svg')).not.toBeNull();
 
-    const linearQuickRow = page
-      .getByText("Issues, projects, and cycles")
-      .element()
-      .closest('[data-slot="settings-row"]')!;
-    expect(linearQuickRow.textContent).toContain("Connected");
-    expect(linearQuickRow.querySelector("button")).toBeNull();
-
-    const notionQuickRow = page
-      .getByText("Pages, databases, and docs")
-      .element()
-      .closest('[data-slot="settings-row"]')!;
-    expect(notionQuickRow.textContent).toContain("Not working");
-    expect(notionQuickRow.querySelector("button")?.textContent).toBe("Reconnect");
+    await expect.element(page.getByText("Issues, projects, and cycles")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Pages, databases, and docs")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Not working")).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
   });
 
   it("expands a connected service to inspect its tools and Read/Write access", async () => {

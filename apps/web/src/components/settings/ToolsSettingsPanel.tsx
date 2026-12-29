@@ -51,7 +51,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
-import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
   agentMcpServerList,
@@ -91,23 +91,9 @@ const AGENT_GRID =
 const SUBGRID_ROW =
   "@min-[42rem]/tools-table:col-span-full @min-[42rem]/tools-table:grid-cols-subgrid @min-[42rem]/tools-table:gap-x-4";
 
-/**
- * Settings → Tools: the environment's own MCP servers, which every agent there gets, the sign-ins
- * T3 holds for them, and the servers agents load from their own configs, ready to add. With a
- * project selected, the servers that project adds come first.
- */
 export function ToolsSettingsPanel() {
-  const gt = useGT();
   const { environment } = useSettingsScope();
-  if (environment === null) {
-    return (
-      <SettingsPageContainer>
-        <SettingsSection id="mcp-servers" title={gt`MCP servers`}>
-          {null}
-        </SettingsSection>
-      </SettingsPageContainer>
-    );
-  }
+  if (environment === null) return null;
   return (
     <ToolsSections key={environment.environmentId} environmentId={environment.environmentId} />
   );
@@ -181,7 +167,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
     : undefined;
 
   return (
-    <SettingsPageContainer>
+    <>
       {canManage && settings && failures.length > 0 ? (
         <SettingsSection id="mcp-failures" title={gt`Needs attention`}>
           {failures.map((failure) => {
@@ -303,6 +289,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         onSignInNextHandled={() => setSignInNext(null)}
         sectionId="mcp-servers"
         title={gt`MCP servers`}
+        description={gt`These servers are available to agents in every project on this machine.`}
         headerAction={
           canManage ? (
             <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
@@ -380,7 +367,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
         </FoldedSettingsSection>
       ) : null}
       {servers.dialog}
-    </SettingsPageContainer>
+    </>
   );
 }
 

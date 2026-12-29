@@ -130,6 +130,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.companyBrainDisconnect]: AuthSourceControlWriteScope,
   // An employee is a chat and its scheduled tasks: whoever may start those.
   [WS_METHODS.teamHire]: AuthOrchestrationOperateScope,
+  [WS_METHODS.teamDesign]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamOpenChat]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.teamWriteState]: AuthOrchestrationOperateScope,

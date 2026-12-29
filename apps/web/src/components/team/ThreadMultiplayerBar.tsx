@@ -489,9 +489,7 @@ function SendThreadDialog(props: {
             <T>Send thread to a teammate</T>
           </DialogTitle>
           <DialogDescription>
-            <T>
-              Drops this thread into their Mission Control inbox and grants them co-prompt access.
-            </T>
+            <T>Sends them this thread and lets them write in it.</T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

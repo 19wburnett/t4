@@ -21,12 +21,16 @@ import * as ArtifactShares from "./artifacts/ArtifactShares.ts";
 import * as ArtifactStore from "./artifacts/ArtifactStore.ts";
 import * as ConnectorGuard from "./connectors/ConnectorGuard.ts";
 import * as Email from "./email/Email.ts";
+import * as FinanceSync from "./finance/FinanceSync.ts";
 import * as MuseReviews from "./MuseReviews.ts";
 import * as DecisionQueueStore from "./policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "./policy/PolicyKernelService.ts";
 import * as DutyAlerts from "./team/DutyAlerts.ts";
 import * as EmployeeBriefing from "./team/EmployeeBriefing.ts";
+import * as MailWatch from "./team/MailWatch.ts";
 import * as Team from "./team/Team.ts";
+import * as TeamWork from "./team/TeamWork.ts";
+import * as WorkRounds from "./team/WorkRounds.ts";
 import * as ThreadNotices from "./ThreadNotices.ts";
 import * as MachineTunnelHub from "./team/MachineTunnelHub.ts";
 import * as MultiplayerThreadsService from "./team/MultiplayerThreadsService.ts";
@@ -74,14 +78,23 @@ export const layerServices = CompanyChannels.layer.pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       ArtifactShares.layer.pipe(Layer.provideMerge(ArtifactStore.layer)),
-      Team.layer.pipe(Layer.provide(Layer.merge(layerPolicy, layerNotices))),
+      WorkRounds.layer.pipe(
+        Layer.provideMerge(Team.layer),
+        Layer.provideMerge(TeamWork.layer),
+        Layer.provide(Layer.merge(layerPolicy, layerNotices)),
+      ),
       Layer.mergeAll(
         ConnectorGuard.layer,
         MuseReviews.layer,
         AgentRequests.layer,
         DutyAlerts.layer,
         Email.layer,
-      ).pipe(Layer.provideMerge(Layer.mergeAll(Connectors.layer, layerPolicy, layerNotices))),
+        MailWatch.layer.pipe(Layer.provide(ConnectorGuard.layer)),
+        FinanceSync.layer.pipe(Layer.provide(ConnectorGuard.layer)),
+      ).pipe(
+        Layer.provide(TeamWork.layer),
+        Layer.provideMerge(Layer.mergeAll(Connectors.layer, layerPolicy, layerNotices)),
+      ),
       WebsiteAccessService.layer.pipe(
         Layer.provide(WebsiteGrantStore.layer),
         Layer.provide(WebsiteActionExecutor.layerPreviewBroker),
@@ -98,7 +111,7 @@ export const layerServices = CompanyChannels.layer.pipe(
  * runtime looks these up as options, so without this layer it runs and says nothing about either.
  */
 export const layerRunContext = EmployeeBriefing.layer.pipe(
-  Layer.provide(layerPolicy),
+  Layer.provide(Layer.merge(layerPolicy, TeamWork.layer)),
   Layer.provideMerge(CompanyBrain.layer),
   Layer.provide(ProjectionStore.layer),
   Layer.provideMerge(RuntimeLayer.layerProjectService),

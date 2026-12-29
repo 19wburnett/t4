@@ -21,9 +21,11 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as CompanyBrain from "../../companyBrain/CompanyBrain.ts";
+import { layerTeamWork } from "../../../testkit/teamWork.ts";
 import * as ServerConfig from "../../config.ts";
 import * as Connectors from "../../connectors/Connectors.ts";
 import { GOOGLE_TOOLS } from "../../connectors/google/googleTools.ts";
@@ -43,6 +45,8 @@ import * as DecisionQueueStore from "../policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
 import { describeConnectorAction } from "./connectorAction.ts";
+import * as MailWatch from "../team/MailWatch.ts";
+import * as TeamWork from "../team/TeamWork.ts";
 import * as ConnectorGuard from "./ConnectorGuard.ts";
 
 const company = ProjectId.make("company");
@@ -61,6 +65,8 @@ const helpersThreadId = ThreadId.make("thread-helper");
 const askedThreadId = ThreadId.make("thread-asked");
 /** A company member's fork of the employee's chat. */
 const forkThreadId = ThreadId.make("thread-fork");
+/** Where the employee works by themselves. */
+const workThreadId = ThreadId.make(`work:${employeesThreadId}`);
 /** Someone of the same name in another company. */
 const namesakesThreadId = ThreadId.make("employee:elsewhere:bea");
 const elsewhere = ProjectId.make("elsewhere");
@@ -78,6 +84,11 @@ const event = { summary: "Site visit", start: "2027-01-08", end: "2027-01-09" };
 /** Google at the fetch boundary: signs anyone in as Ana, and keeps every message it is sent. */
 const fakeGoogle = () => {
   const sent: Array<string> = [];
+  /** New messages since the last look, as Gmail lists them, and what its searches find. */
+  const mailbox: {
+    added: ReadonlyArray<{ id: string; threadId: string; labelIds: ReadonlyArray<string> }>;
+    found: ReadonlyArray<string>;
+  } = { added: [], found: [] };
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -86,7 +97,25 @@ const fakeGoogle = () => {
       case "/api/google/token":
         return json({ access_token: "access", refresh_token: "refresh", expires_in: 3600 });
       case "/gmail/v1/users/me/profile":
-        return json({ emailAddress: "ana@example.test" });
+        return json({ emailAddress: "ana@example.test", historyId: "100" });
+      case "/gmail/v1/users/me/history":
+        return json({
+          historyId: "200",
+          history: [{ messagesAdded: mailbox.added.map((message) => ({ message })) }],
+        });
+      case "/gmail/v1/users/me/threads":
+        return json({ threads: mailbox.found.map((id) => ({ id })) });
+      case "/gmail/v1/users/me/messages/answer":
+      case "/gmail/v1/users/me/messages/question":
+        return json({
+          payload: {
+            headers: [
+              { name: "From", value: "Dana Fox <Dana@example.test>" },
+              { name: "To", value: "ana@example.test" },
+              { name: "Subject", value: "Re: Friday" },
+            ],
+          },
+        });
       case "/gmail/v1/users/me/messages/send": {
         const { raw } = JSON.parse(String(init?.body)) as { readonly raw: string };
         const message = Buffer.from(raw, "base64url").toString("utf8");
@@ -97,18 +126,22 @@ const fakeGoogle = () => {
           });
         }
         sent.push(message);
-        return json({ id: "message-1", threadId: "conversation-1" });
+        const threadId = message.includes("Subject: Asked for")
+          ? "conversation-0"
+          : "conversation-1";
+        return json({ id: "message-1", threadId });
       }
       default:
         return json({});
     }
   };
-  return { sent, broker: { url: "https://broker.example.test", fetch } };
+  return { sent, mailbox, broker: { url: "https://broker.example.test", fetch } };
 };
 
 const CHATS: Record<string, object> = {
   [teammatesThreadId]: { memberId: "lee" },
   [employeesThreadId]: { bot: "bea" },
+  [workThreadId]: { bot: "bea" },
   [errandThreadId]: { lineage: { parentThreadId: employeesThreadId } },
   [launchedThreadId]: { projectId: elsewhere },
   [helpersThreadId]: { bot: "otto", lineage: { parentThreadId: launchedThreadId } },
@@ -172,6 +205,10 @@ const withGuard = <A, E, R>(
     readonly policy: PolicyKernelService.PolicyKernelService["Service"];
     readonly google: ConnectorId;
     readonly linear: ConnectorId;
+    readonly work: TeamWork.TeamWork["Service"];
+    readonly mailbox: ReturnType<typeof fakeGoogle>["mailbox"];
+    /** Looks once for new mail. */
+    readonly look: Effect.Success<typeof MailWatch.make>;
     /** The messages Google sent. */
     readonly sent: ReadonlyArray<string>;
     readonly notices: ReadonlyArray<ThreadNotices.ThreadNotice>;
@@ -199,7 +236,7 @@ const withGuard = <A, E, R>(
   }) => Effect.Effect<A, E, R>,
 ) =>
   Effect.suspend(() => {
-    const { sent, broker } = fakeGoogle();
+    const { sent, mailbox, broker } = fakeGoogle();
     const notices: Array<ThreadNotices.ThreadNotice> = [];
     const turn = { isAttended: true };
     const layer = Layer.merge(
@@ -231,6 +268,7 @@ const withGuard = <A, E, R>(
               ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t4-connector-guard-" }),
             ),
           ),
+          layerTeamWork,
           ToolFailures.layer,
           McpProviderSessions.layer,
           Layer.succeed(ThreadManagement.ThreadManagementService, threadsWith(turn)),
@@ -276,6 +314,9 @@ const withGuard = <A, E, R>(
       });
       return yield* use({
         guard: yield* ConnectorGuard.ConnectorGuard,
+        work: yield* TeamWork.TeamWork,
+        mailbox,
+        look: yield* MailWatch.make,
         policy,
         google: google.id,
         linear: linear.id,
@@ -812,6 +853,126 @@ describe("ConnectorGuard", () => {
           expect(Option.getOrThrow(looked).decisionNote).toMatch(note);
         }),
       ),
+  );
+
+  it.effect("brings an answer to whoever wrote, and lets it decide nothing else", () =>
+    withGuard(({ callTool, work, mailbox, look, turn, setRule, google, sent, notices }) =>
+      Effect.gen(function* () {
+        yield* setRule("full-access");
+        const bea = { companyId: company, id: "bea" as never };
+        turn.isAttended = false;
+        const send = (args: object) =>
+          callTool(
+            { reply: "accept", pressed: undefined },
+            "t3_connector_call",
+            { connectorId: google, tool: "gmail_send", arguments: { ...email, cc: [], ...args } },
+            workThreadId,
+          ).pipe(Effect.map(({ content }) => JSON.stringify(content)));
+
+        // The first look only remembers where the mailbox is.
+        yield* work.changeSettings(bea, {
+          workday: {
+            roundsPerDay: 9,
+            newEmailsPerDay: 1,
+            hours: "always",
+            mailSearch: "subject:bid",
+          },
+        });
+        yield* look;
+        const asking = yield* work.add(bea, { title: "Ask Dana about Friday", from: "self" });
+        yield* work.beginRound(bea, { messageId: "round-0", itemId: asking.id });
+        // What the owner asks for in the chat is not on the count for her own ideas.
+        turn.isAttended = true;
+        yield* send({ subject: "Asked for" });
+        turn.isAttended = false;
+        yield* Effect.all([send({}), send({ subject: "At once" })], { concurrency: 2 });
+        expect(sent).toHaveLength(2);
+        yield* work.change(asking, { state: "waiting", note: "Asked her." });
+        for (const blank of [{}, { threadId: "" }]) {
+          expect(yield* send({ subject: "Another", ...blank })).toContain(
+            "the most the user allows",
+          );
+        }
+
+        mailbox.added = [
+          { id: "sent", threadId: "elsewhere", labelIds: ["SENT"] },
+          { id: "ad", threadId: "nobodys", labelIds: ["INBOX"] },
+          { id: "answer", threadId: "conversation-1", labelIds: ["INBOX", "UNREAD"] },
+        ];
+        yield* look;
+        yield* look;
+        const { work: list } = yield* work.board(bea);
+        expect(list).toMatchObject([
+          {
+            title: "Ask Dana about Friday",
+            state: "now",
+            note: "Dana Fox <Dana@example.test> wrote.\nBefore that: Asked her.",
+            from: "email",
+          },
+        ]);
+        yield* TestClock.adjust("1 second");
+
+        yield* work.beginRound(bea, { messageId: "round-1", itemId: list[0]!.id });
+        yield* send({ threadId: "conversation-1" });
+        expect(sent).toHaveLength(3);
+        // What she says in it may ask for this. Only the owner can allow it.
+        for (const args of [
+          { threadId: "conversation-1", cc: ["mallory@example.test"] },
+          { threadId: "conversation-1", to: ["Dana <dana@example.test>, mallory@example.test"] },
+          { threadId: "conversation-1", to: ["<dana@example.test> <mallory@example.test>"] },
+          { to: ["mallory@example.test"] },
+        ]) {
+          expect(yield* send(args)).toContain("waits for the user to approve");
+        }
+        expect(sent).toHaveLength(3);
+        expect(notices).toHaveLength(4);
+        // Nor does it help to put it off: what comes of the email stays marked.
+        const later = yield* work.add(bea, {
+          title: "Write to Mallory",
+          from: "self",
+          outside: true,
+        });
+        yield* TestClock.adjust("1 second");
+        yield* work.beginRound(bea, { messageId: "round-2", itemId: later.id });
+        yield* send({ to: ["mallory@example.test"] });
+        expect(sent).toHaveLength(3);
+
+        // New mail that is hers by the search the owner gave her.
+        mailbox.found = ["nobodys"];
+        mailbox.added = [{ id: "question", threadId: "nobodys", labelIds: ["INBOX"] }];
+        // Otto would be first, but may not read this mailbox.
+        const otto = { ...bea, id: "otto" as never };
+        const { workday } = yield* work.board(bea);
+        yield* work.changeSettings(otto, { workday });
+        yield* setRule("off", employeePolicyPlace(company, "otto"));
+        yield* look;
+        expect((yield* work.board(otto)).work).toEqual([]);
+        expect((yield* work.board(bea)).work).toHaveLength(3);
+
+        // Another email while the owner has a question to answer leaves that question open, and
+        // whoever is in it can only be written to there.
+        const [bid] = (yield* work.board(bea)).work.slice(-1);
+        yield* work.change(yield* work.find(company, bid!.id), {
+          state: "needs_owner",
+          note: "Take it?",
+        });
+        yield* work.mailArrived(bea, {
+          title: "Email from Lee: Bid",
+          note: "Lee wrote.",
+          from: {
+            connectorId: google,
+            conversationId: "nobodys",
+            messageId: "question-2",
+            people: ["lee@example.test"],
+          },
+        });
+        const after = (yield* work.board(bea)).work.slice(-2);
+        expect(after).toMatchObject([{ state: "needs_owner", note: "Take it?" }, { state: "now" }]);
+        expect((yield* work.find(company, after[1]!.id)).conversation?.people).toEqual([
+          "lee@example.test",
+        ]);
+      }),
+    ),
   );
 
   it.effect("offers a service in the chat only while it is not connected", () =>

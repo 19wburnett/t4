@@ -96,6 +96,7 @@ describe("T4ExtensionRegistry", () => {
       "t4_website_recipe_list",
       "t4_website_recipe_run",
       "t4_website_recipe_save",
+      "t4_work",
     ]);
 
     expect(t4ExtensionRegistry.listByDomain("brain").map((ext) => ext.id)).toEqual([

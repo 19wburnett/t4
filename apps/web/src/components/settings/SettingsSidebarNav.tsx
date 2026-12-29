@@ -13,7 +13,6 @@ import {
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
-  PlugIcon,
   BuildingIcon,
   CableIcon,
   createLucideIcon,
@@ -114,7 +113,6 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
-  "/settings/tools": PlugIcon,
   "/settings/threads": MessagesSquareIcon,
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,
@@ -481,7 +479,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                             onClick={() => {
                               setCompactSearchOpen(false);
                               void navigate({
-                                to: "/settings/tools",
+                                to: "/settings/connectors",
+                                hash: "mcp-failures",
                                 search: { machine: environmentId },
                                 replace: true,
                               });

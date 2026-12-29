@@ -29,10 +29,14 @@ import { EditJobDialog } from "./EditJobDialog";
 import { EmployeeDuties } from "./EmployeeDuties";
 import { EmployeeFace } from "./EmployeeFace";
 import { EmployeeLimits } from "./EmployeeLimits";
+import { EmployeeNumbers, TeamNumbers } from "./EmployeeNumbers";
+import { EmployeeWork } from "./EmployeeWork";
+import { EmployeeWorkday } from "./EmployeeWorkday";
 import { PanelSection } from "./PanelSection";
 import { needsOwner, standingText } from "./teamText";
 import { reportTeamFailure } from "./reportTeamFailure";
-import { useEmployeeOf } from "./useTeam";
+import { useDesign } from "./useDesign";
+import { useEmployeeOf, useTeam } from "./useTeam";
 
 const OTHER_CHATS_SHOWN = 8;
 
@@ -64,8 +68,10 @@ function Profile(props: { readonly employee: TeamMember }) {
   const nowMinute = useNowMinute();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const canChange = useAtomValue(teamEnvironment.update.permissionAtom(environmentId));
+  const team = useTeam(employee.lead ? [[{ environmentId, projectId }]] : []);
   const setPaused = useAtomCommand(teamEnvironment.setPaused, { reportFailure: false });
   const letGo = useAtomCommand(teamEnvironment.letGo, { reportFailure: false });
+  const { design, canDesign } = useDesign({ environmentId, projectId });
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const file = useEnvironmentQuery(
@@ -184,6 +190,12 @@ function Profile(props: { readonly employee: TeamMember }) {
                   <MenuItem onClick={() => setEditing(true)}>
                     <T>Edit name and job</T>
                   </MenuItem>
+                  <MenuItem
+                    disabled={!canDesign}
+                    onClick={() => void design(gt`Help me make ${{ name }} better at their job.`)}
+                  >
+                    <T>Improve with AI</T>
+                  </MenuItem>
                   <MenuItem variant="destructive" onClick={() => void sendAway()}>
                     <T context="verb, end an AI employee's job">Let go</T>
                   </MenuItem>
@@ -193,6 +205,9 @@ function Profile(props: { readonly employee: TeamMember }) {
           ) : null}
         </header>
         {chat === null ? null : <Today employee={employee} chat={chat} nowMinute={nowMinute} />}
+        <EmployeeNumbers employee={employee} canChange={canChange} />
+        {employee.lead ? <TeamNumbers team={team.filter(({ id }) => id !== employeeId)} /> : null}
+        <EmployeeWork employee={employee} canChange={canChange} />
         <EmployeeDuties employee={employee} canChange={canChange} />
         <WorkingState
           employee={employee}
@@ -206,6 +221,7 @@ function Profile(props: { readonly employee: TeamMember }) {
           loaded={file.data !== null}
           canChange={canChange}
         />
+        <EmployeeWorkday employee={employee} canChange={canChange} />
         <EmployeeLimits employee={employee} />
         <PanelSection
           title={<T>Their job</T>}
@@ -246,7 +262,11 @@ function Today(props: {
     threadId: props.chat.id,
   });
   const startOfDay = new Date(`${props.nowMinute}:00.000Z`).setHours(0, 0, 0, 0);
-  const done = outline === null ? 0 : doneSince(outline.projection, startOfDay);
+  const done =
+    (outline === null ? 0 : doneSince(outline.projection, startOfDay)) +
+    (props.employee.board?.work.filter(
+      ({ state, updatedAt }) => state === "done" && Date.parse(updatedAt) >= startOfDay,
+    ).length ?? 0);
   const waiting = standing.kind === "approval" || standing.kind === "input" ? standing.count : 0;
   const stuck = Math.max(
     duties.filter(({ enabled, lastRunStatus }) => enabled && lastRunStatus === "failed").length,

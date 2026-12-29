@@ -1,4 +1,4 @@
-import { PlugIcon } from "lucide-react";
+import { LandmarkIcon, PlugIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import {
@@ -21,6 +21,7 @@ const CONNECTOR_BRAND_ICONS: Readonly<Record<ConnectorBrandId, Icon>> = {
   linear: LinearBrandIcon,
   notion: NotionBrandIcon,
   stripe: StripeBrandIcon,
+  mercury: LandmarkIcon,
   vercel: VercelBrandIcon,
   supabase: SupabaseBrandIcon,
   atlassian: AtlassianBrandIcon,

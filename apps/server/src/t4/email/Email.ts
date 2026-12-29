@@ -83,7 +83,7 @@ const failure = (message: string) => new ConnectorError({ reason: "provider_erro
 const gone = Effect.fail(failure("This email is no longer in Gmail."));
 
 /** nodemailer's parser, loaded with the first email that needs it. */
-const loadAddressParser = Effect.promise(async (): Promise<ParseAddresses> => {
+export const loadAddressParser = Effect.promise(async (): Promise<ParseAddresses> => {
   const { default: parse } = await import("nodemailer/lib/addressparser");
   return (header) =>
     parse(header, { flatten: true }).map(({ name, address }) => ({ name, address: address ?? "" }));

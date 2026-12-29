@@ -29,7 +29,9 @@ import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CompanyBrain from "../../companyBrain/CompanyBrain.ts";
+import { layerTeamWork } from "../../../testkit/teamWork.ts";
 import * as ServerConfig from "../../config.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import { OrchestratorDispatchError } from "../../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunchService from "../../orchestration-v2/ThreadLaunchService.ts";
@@ -46,6 +48,8 @@ import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import * as EmployeeBriefing from "./EmployeeBriefing.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
 import * as Team from "./Team.ts";
+import * as TeamWork from "./TeamWork.ts";
+import * as WorkRounds from "./WorkRounds.ts";
 
 const company = ProjectId.make("oak-homes");
 const codebase = ProjectId.make("oak-app");
@@ -75,6 +79,7 @@ interface Chat {
   busy?: boolean;
   /** Its agent is at work. */
   live?: boolean;
+  activeRunId?: string | null;
 }
 
 /** A company folder on disk with real records and rules. Chats and the scheduler are lists. */
@@ -83,6 +88,12 @@ const withTeam = <A, E>(
     readonly team: Team.Team["Service"];
     readonly brain: CompanyBrain.CompanyBrain["Service"];
     readonly policy: PolicyKernelService.PolicyKernelService["Service"];
+    readonly work: TeamWork.TeamWork["Service"];
+    /** Looks once whether anyone's next round can start. */
+    readonly look: Effect.Success<typeof WorkRounds.make>;
+    /** What was sent to a chat that was already there. */
+    readonly sent: Array<ThreadManagementService.ThreadManagementSendInput>;
+    readonly notices: ReadonlyArray<ThreadNotices.ThreadNotice>;
     readonly briefing: EmployeeBriefing.EmployeeBriefing["Service"];
     readonly fs: FileSystem.FileSystem;
     readonly root: string;
@@ -104,6 +115,8 @@ const withTeam = <A, E>(
     const chats = new Map<string, Chat>();
     const tasks = new Map<string, ScheduledTask>();
     const launches: Array<ThreadLaunchService.ThreadLaunchInput> = [];
+    const sent: Array<ThreadManagementService.ThreadManagementSendInput> = [];
+    const notices: Array<ThreadNotices.ThreadNotice> = [];
     const history = {
       messages: [] as Array<OrchestrationV2ConversationMessage>,
       runs: [] as Array<OrchestrationV2Run>,
@@ -118,6 +131,8 @@ const withTeam = <A, E>(
             id,
             projectId: company,
             modelSelection,
+            status: "idle",
+            activeRunId: null,
             lineage: { parentThreadId: chat.parentThreadId ?? null },
             ...chat,
           } as unknown as OrchestrationV2ThreadShell);
@@ -132,6 +147,15 @@ const withTeam = <A, E>(
             Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
           ),
           ServerSettings.layerTest(),
+          layerTeamWork,
+          Layer.succeed(
+            ProviderRegistry.ProviderRegistry,
+            ProviderRegistry.ProviderRegistry.of({
+              getProviders: Effect.succeed([]),
+            } satisfies Partial<
+              ProviderRegistry.ProviderRegistry["Service"]
+            > as unknown as ProviderRegistry.ProviderRegistry["Service"]),
+          ),
           Layer.succeed(
             ProjectionStore.ProjectionStoreV2,
             ProjectionStore.ProjectionStoreV2.of({
@@ -150,6 +174,11 @@ const withTeam = <A, E>(
                 Effect.sync(() =>
                   [...chats.keys()].filter((id) => chats.get(id)?.live).map((id) => shellOf(id)!),
                 ),
+              sendToThread: (input) =>
+                Effect.sync(() => {
+                  sent.push(input);
+                  return {} as never;
+                }),
               stopDelegatedTasks: ({ threadId }) =>
                 Effect.sync(() => {
                   if (fail.stop !== true) chats.get(threadId)!.busy = false;
@@ -212,7 +241,7 @@ const withTeam = <A, E>(
             > as unknown as ThreadLaunchService.ThreadLaunchService["Service"]),
           ),
           Layer.succeed(ThreadNotices.ThreadNotices, {
-            post: () => Effect.void,
+            post: (notice) => Effect.sync(() => void notices.push(notice)),
             isAsking: () => Effect.succeed(false),
           }),
           Layer.succeed(
@@ -303,6 +332,10 @@ const withTeam = <A, E>(
     );
     return yield* Effect.gen(function* () {
       return yield* use({
+        work: yield* TeamWork.TeamWork,
+        look: yield* WorkRounds.make,
+        sent,
+        notices,
         team: yield* Team.Team,
         brain: yield* CompanyBrain.CompanyBrain,
         policy: yield* PolicyKernelService.PolicyKernelService,
@@ -848,6 +881,287 @@ describe("EmployeeBriefing", () => {
           yield* team.writeState({ projectId: company, employeeId, contents: "   \n" }),
         ).toEqual({ path: "company/state/bea.md", contents: "" });
         expect(yield* talk(3)).toContain("Nothing in progress yet.");
+      }),
+    ),
+  );
+});
+
+describe("work of their own", () => {
+  const salesNumbers = {
+    ...bea,
+    name: "Mira",
+    role: "Sales",
+    duties: [],
+    kpis: [{ name: "Calls booked", target: 10, per: "month" as const }],
+    workday: { roundsPerDay: 4, newEmailsPerDay: 5, hours: "always" as const, mailSearch: null },
+  };
+  const monday = Date.parse("2026-12-28T15:00:00Z");
+
+  it.effect("compares reports for equal time on both sides of a job edit", () =>
+    withTeam(({ team, work }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const { employeeId } = yield* team.hire(salesNumbers);
+        const mira = { companyId: company, id: employeeId };
+        const report = (value: number) =>
+          work.report(mira, [{ kpi: "Calls booked", value, note: "Confirmed" }]);
+        yield* report(100);
+        yield* TestClock.adjust("2 hours");
+        yield* report(2);
+        yield* TestClock.adjust("1 hour");
+        const edit = { projectId: company, employeeId, job: "Confirm each appointment." };
+        yield* team.update(edit);
+        yield* team.update(edit);
+        yield* TestClock.adjust("1 hour");
+        yield* report(3);
+        yield* TestClock.adjust("1 hour");
+        expect((yield* work.board(mira)).instructionChanges).toMatchObject([
+          { readings: [{ name: "Calls booked", before: 2, after: 3 }] },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("goes on by itself while something can be done, and asks when it does not get on", () =>
+    withTeam(({ team, work, look, chats, launches, sent, notices }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const { employeeId, threadId } = yield* team.hire(salesNumbers);
+        const mira = { companyId: company, id: employeeId };
+        const target = { projectId: company, employeeId };
+        const states = work
+          .board(mira)
+          .pipe(Effect.map((board) => board.work.map(({ title, state }) => [title, state])));
+
+        // Behind on her number with nothing to do: she plans, once a day.
+        yield* look;
+        yield* look;
+        expect(launches).toHaveLength(2);
+        expect(launches[1]).toMatchObject({
+          threadId: `work:${threadId}`,
+          bot: employeeId,
+          launchedFrom: { threadId },
+        });
+        const workChat = chats.get(`work:${threadId}`)!;
+
+        yield* team.update({ ...target, work: { _tag: "add", title: "Write to Oak Supply" } });
+        // One round at a time, and none while the owner talks to her.
+        workChat.activeRunId = "run-1";
+        yield* look;
+        workChat.activeRunId = null;
+        chats.get(threadId)!.activeRunId = "run-2";
+        yield* look;
+        chats.get(threadId)!.activeRunId = null;
+        expect(sent).toEqual([]);
+
+        yield* look;
+        yield* TestClock.adjust("1 minute");
+        // Signed out: tried again later, and not held against her.
+        Object.assign(workChat, {
+          status: "failed",
+          latestRunId: "run-failed",
+          latestRunCompletedAt: DateTime.makeUnsafe(monday + 60_000),
+        });
+        yield* look;
+        yield* look;
+        expect(sent).toHaveLength(1);
+        expect(notices).toMatchObject([{ threadId, title: "Could not go on" }]);
+        // However often T4 looks, only that round is not counted.
+        expect((yield* work.board(mira)).roundsToday).toBe(1);
+        yield* TestClock.adjust("31 minutes");
+        yield* look;
+        Object.assign(workChat, { status: "completed" });
+        sent.shift();
+        yield* TestClock.adjust("1 minute");
+        yield* look;
+        expect(sent).toMatchObject([
+          { threadId: `work:${threadId}`, freshContext: true },
+          { text: "Write to Oak Supply" },
+        ]);
+        // Neither round changed anything, so she needs help instead of a third.
+        yield* TestClock.adjust("1 minute");
+        yield* look;
+        expect(sent).toHaveLength(2);
+        expect(yield* states).toEqual([["Write to Oak Supply", "needs_owner"]]);
+
+        const [item] = (yield* work.board(mira)).work;
+        expect(notices.at(-1)).toMatchObject({
+          threadId,
+          action: { _tag: "answer", itemId: item!.id },
+        });
+        yield* team.update({
+          ...target,
+          work: { _tag: "answer", id: item!.id, note: "Ask for Dana." },
+        });
+        // Nothing waits for the owner in the chat any more.
+        expect(notices.at(-1)).toMatchObject({ key: `work:${item!.id}`, title: "Answered" });
+        expect(notices.at(-1)?.action).toBeUndefined();
+        yield* team.setPaused({ ...target, paused: true });
+        yield* look;
+        expect(sent).toHaveLength(2);
+        yield* team.setPaused({ ...target, paused: false });
+        yield* look;
+        expect(sent.at(-1)?.text).toContain("The owner answered: Ask for Dana.");
+        // That was the fourth today. The next one waits until tomorrow.
+        yield* TestClock.adjust("1 minute");
+        yield* work.add(mira, { title: "Follow up", from: "self" });
+        yield* look;
+        expect(sent).toHaveLength(3);
+        yield* TestClock.adjust("1 day");
+        yield* look;
+        expect(sent).toHaveLength(4);
+      }),
+    ),
+  );
+
+  it("starts no round at night or on a weekend, unless the job is around the clock", () => {
+    const at = (time: string) =>
+      DateTime.makeZonedUnsafe(time, { timeZone: "America/Denver", adjustForTimeZone: true });
+    expect(WorkRounds.isWorkingTime(at("2026-12-28T06:59:00"), "workdays")).toBe(false);
+    expect(WorkRounds.isWorkingTime(at("2026-12-28T07:00:00"), "workdays")).toBe(true);
+    expect(WorkRounds.isWorkingTime(at("2026-12-28T19:00:00"), "workdays")).toBe(false);
+    expect(WorkRounds.isWorkingTime(at("2026-12-27T12:00:00"), "workdays")).toBe(false);
+    expect(WorkRounds.isWorkingTime(at("2026-12-27T03:00:00"), "always")).toBe(true);
+  });
+
+  it.effect("takes a question to whoever leads the team, and to the owner only from there", () =>
+    withTeam(({ team, work, brain }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const mira = {
+          companyId: company,
+          id: (yield* team.hire(salesNumbers)).employeeId,
+        };
+        const hireLead = (name: string) =>
+          team.hire({ ...bea, name, role: "Lead", duties: [], lead: true });
+        const former = yield* hireLead("Max");
+        const cleo = { companyId: company, id: (yield* hireLead("Cleo")).employeeId };
+        const { fields } = yield* brain.readRecord({
+          projectId: company,
+          collection: "agents" as never,
+          recordId: former.employeeId,
+        });
+        expect(fields.lead).toBeUndefined();
+
+        const ask = Effect.fnUntraced(function* (title: string) {
+          const item = yield* work.add(mira, { title, from: "self" });
+          const asked = yield* team.changeItem(item, { state: "needs_owner", note: "May I?" });
+          expect(asked.state).toBe("waiting");
+          return { item, question: (yield* work.next(cleo))! };
+        });
+        const first = yield* ask("Offer a trial");
+        expect(first.question).toMatchObject({ note: "May I?", askedBy: first.item.id });
+        // Said again while it is open, it is the same question.
+        const again = yield* work.find(company, first.item.id);
+        yield* team.changeItem(again, { state: "needs_owner", note: "May I, for 14 days?" });
+        expect((yield* work.board(cleo)).work).toHaveLength(1);
+        expect(yield* work.next(cleo)).toMatchObject({ note: "May I, for 14 days?" });
+        // An email led to the question by now, so it led to the answer too.
+        yield* team.changeItem(yield* work.find(company, first.item.id), {
+          state: "needs_owner",
+          note: "Dana wants 30.",
+          outside: true,
+        });
+        const marked = (yield* work.next(cleo))!;
+        expect(marked.outside).toBe(true);
+        yield* team.changeItem(marked, { state: "done", note: "Yes, 14 days." });
+        expect(yield* work.find(company, first.item.id)).toMatchObject({
+          state: "now",
+          note: "Cleo answered: Yes, 14 days.",
+          outside: true,
+        });
+
+        // Whoever leads has had their say, so what is still open is for the owner.
+        const answered = yield* work.find(company, first.item.id);
+        expect(
+          yield* team.changeItem(answered, { state: "needs_owner", note: "14 or 30?" }),
+        ).toMatchObject({ state: "needs_owner", note: "14 or 30?" });
+
+        const second = yield* ask("Give a discount");
+        yield* team.changeItem(second.question, { state: "needs_owner", note: "10%? I'd say no." });
+        expect(yield* work.find(company, second.item.id)).toMatchObject({
+          state: "needs_owner",
+          note: "10%? I'd say no.",
+        });
+        expect((yield* work.board(cleo)).work).toHaveLength(0);
+        // What another device took off the list does not come back with a late answer.
+        const target = { projectId: company, employeeId: mira.id };
+        const { id } = second.item;
+        yield* team.update({ ...target, work: { _tag: "drop", id } });
+        const late = yield* Effect.exit(
+          team.update({ ...target, work: { _tag: "answer", id, note: "10% is fine." } }),
+        );
+        expect(late._tag).toBe("Failure");
+        expect(yield* work.find(company, id)).toMatchObject({ state: "dropped" });
+        // Whoever leads has nobody else to ask.
+        const own = yield* work.add(cleo, { title: "Hire someone", from: "self" });
+        const asked = yield* team.changeItem(own, { state: "needs_owner", note: "Now?" });
+        expect(asked.state).toBe("needs_owner");
+      }),
+    ),
+  );
+
+  it.effect("starts a round knowing the item, what the owner said, and how far to trust it", () =>
+    withTeam(({ team, work, briefing, history }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const { employeeId, threadId } = yield* team.hire(salesNumbers);
+        const mira = { companyId: company, id: employeeId };
+        yield* work.report(mira, [{ kpi: "calls booked", value: 2, note: "Oak and Elm" }]);
+        history.messages.push({
+          id: MessageId.make("m-1"),
+          runId: RunId.make("run-1"),
+          role: "user",
+          text: "No emails on Fridays.",
+          createdBy: "user",
+          createdAt: DateTime.makeUnsafe("2026-12-28T14:00:00Z"),
+        } as unknown as OrchestrationV2ConversationMessage);
+        const session = ProviderThreadId.make("work-session");
+        const roundFor = Effect.fnUntraced(function* (itemId: TeamWork.WorkItem["id"] | null) {
+          const messageId = `round-${itemId}`;
+          yield* TestClock.adjust("1 second");
+          yield* work.beginRound(mira, { messageId, itemId });
+          return yield* briefing.forRun({
+            thread: {
+              id: ThreadId.make(`work:${threadId}`),
+              projectId: company,
+              bot: employeeId,
+            } as unknown as OrchestrationV2AppThread,
+            run: {
+              id: RunId.make("run-9"),
+              ordinal: 9,
+              userMessageId: MessageId.make(messageId),
+            },
+            session,
+            nativeId: undefined,
+            duty: false,
+            hosted: false,
+          });
+        });
+        const own = yield* work.add(mira, { title: "Write to Oak Supply", from: "self" });
+        const round = yield* roundFor(own.id);
+        expect(round).toContain("you work by yourself");
+        expect(round).toContain("Owner: No emails on Fridays.");
+        expect(round).toContain("Calls booked (adds up: report what is new): 2 of 10 this month");
+        expect(round).toContain(`[${own.id}] Write to Oak Supply`);
+        expect(round).not.toContain("It comes from outside");
+
+        yield* work.mailArrived(mira, {
+          title: "Email from Dana: Hello",
+          note: "Dana <dana@example.test> wrote.",
+          from: {
+            connectorId: "google" as never,
+            conversationId: "conversation-1",
+            messageId: "message-1",
+            people: ["dana@example.test"],
+          },
+        });
+        // An email comes before what she set herself.
+        const mail = (yield* work.next(mira))!;
+        const mailRound = yield* roundFor(mail.id);
+        expect(mailRound).toContain("It comes from outside");
+        expect(mailRound).toContain("messageId message-1");
+        expect(yield* roundFor(null)).toContain("This round is for planning");
       }),
     ),
   );

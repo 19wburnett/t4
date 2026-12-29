@@ -56,7 +56,7 @@ const make = Effect.gen(function* () {
       const now = yield* DateTime.now;
       const signal = signalOf(key);
       const requestId = RuntimeRequestId.make(signal);
-      const asks = action?._tag === "decide";
+      const asks = action?._tag === "decide" || action?._tag === "answer";
       const { runtimeRequests } = yield* projections.getThreadRecords(
         threadId,
         ["runtimeRequests"],
