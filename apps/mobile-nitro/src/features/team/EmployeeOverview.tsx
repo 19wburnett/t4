@@ -14,7 +14,8 @@ import {
   machineReadings,
   PERFORMANCE,
   performanceDraft,
-  performanceKeys,
+  editablePerformanceFields,
+  financialSources,
   performanceFields,
   performanceMetrics,
   performanceEdit,
@@ -624,6 +625,7 @@ export function PerformanceView({ company }: { company: EnvironmentProject }) {
   const [selected, setSelected] = useState<string | null>(null);
   const row = months.find((month) => month.month === selected) ?? months.at(-1);
   const now = useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot);
+  const sources = financialSources(row, locale, m);
   const [editing, setEditing] = useState<PerformanceMonth | "new" | null>(null);
   const [draft, setDraft] = useState(() => performanceDraft(now.slice(0, 7)));
   const [busy, setBusy] = useState(false);
@@ -654,7 +656,7 @@ export function PerformanceView({ company }: { company: EnvironmentProject }) {
           <Text numberOfLines={0} fontSize={14} color={theme.foreground}>
             {m(msg("Saved in shared company records. Outcomes and review counts are optional."))}
           </Text>
-          {performanceKeys.map((key) => (
+          {editablePerformanceFields(edit).map((key) => (
             <Field
               key={key}
               label={m(performanceFields[key])}
@@ -726,6 +728,28 @@ export function PerformanceView({ company }: { company: EnvironmentProject }) {
           ) : null}
         </View>
       </Section>
+      {sources ? (
+        <Section title={m(msg("Financial sources"))}>
+          <View layout={{ padding: 16, gap: 10 }}>
+            <Text numberOfLines={0} fontSize={14} color={theme.foreground}>
+              {sources.basis} · {sources.time}
+            </Text>
+            {sources.failed ? (
+              <Text numberOfLines={0} fontSize={14} color={theme.foreground}>
+                {sources.failed}
+              </Text>
+            ) : null}
+            {sources.expenses.map(({ name, value, percent }) => (
+              <Gauge key={name} label={name} value={value} percent={percent} />
+            ))}
+            {sources.lines.map(({ name, value }) => (
+              <Text key={name} numberOfLines={0} fontSize={14} color={theme.foreground}>
+                {name} · {value}
+              </Text>
+            ))}
+          </View>
+        </Section>
+      ) : null}
       {months.length ? (
         <Section title={m(msg("Monthly performance"))} separated>
           {performanceChart(months)

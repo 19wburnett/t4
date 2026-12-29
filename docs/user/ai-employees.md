@@ -38,7 +38,7 @@ blank if unknown. A zero denominator shows a dash.
 An employee with record access can maintain these same monthly records in
 `company/performance/`. Use one record per `month` (YYYY-MM) with numeric
 `revenue` and `costs`, plus optional `outcomes`, `accepted` and `reworked`.
-The dashboard reads those records directly. It doesn’t import bank transactions.
+You can also [connect financial accounts](financials.md) to update monthly totals automatically.
 
 ## Hire someone
 

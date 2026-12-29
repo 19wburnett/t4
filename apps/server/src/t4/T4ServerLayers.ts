@@ -21,6 +21,7 @@ import * as ArtifactShares from "./artifacts/ArtifactShares.ts";
 import * as ArtifactStore from "./artifacts/ArtifactStore.ts";
 import * as ConnectorGuard from "./connectors/ConnectorGuard.ts";
 import * as Email from "./email/Email.ts";
+import * as FinanceSync from "./finance/FinanceSync.ts";
 import * as MuseReviews from "./MuseReviews.ts";
 import * as DecisionQueueStore from "./policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "./policy/PolicyKernelService.ts";
@@ -76,6 +77,7 @@ export const layerServices = CompanyChannels.layer.pipe(
   Layer.provide(MailTransport.layer),
   Layer.provideMerge(
     Layer.mergeAll(
+      FinanceSync.layer,
       ArtifactShares.layer.pipe(Layer.provideMerge(ArtifactStore.layer)),
       WorkRounds.layer.pipe(
         Layer.provideMerge(Team.layer),

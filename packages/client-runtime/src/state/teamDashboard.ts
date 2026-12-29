@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import {
   CompanyBrainCollectionId,
   type CompanyBrainRecordSummary,
@@ -24,7 +25,7 @@ export const performanceFields = {
 };
 export type PerformanceKey = keyof typeof performanceFields;
 export type PerformanceDraft = Record<PerformanceKey, string>;
-export const performanceKeys = Object.keys(performanceFields) as PerformanceKey[];
+const performanceKeys = Object.keys(performanceFields) as PerformanceKey[];
 
 export function performanceDraft(
   month: string,
@@ -66,24 +67,59 @@ function performanceValues(draft: PerformanceDraft) {
   };
 }
 
+const cost = Schema.Struct({ cost: Schema.Finite });
+const Finance = Schema.Struct({
+  refreshedAt: Schema.String,
+  unavailable: Schema.Array(Schema.String),
+  sources: Schema.Struct({
+    QuickBooks: Schema.optionalKey(Schema.Struct({ revenue: Schema.Finite, costs: Schema.Finite })),
+    Stripe: Schema.optionalKey(Schema.Struct({ sales: Schema.Finite, fees: Schema.Finite })),
+    Mercury: Schema.optionalKey(Schema.Struct({ inflow: Schema.Finite, outflow: Schema.Finite })),
+    Vercel: Schema.optionalKey(cost),
+    Supabase: Schema.optionalKey(cost),
+    AWS: Schema.optionalKey(cost),
+    "Google Cloud": Schema.optionalKey(cost),
+  }),
+});
+const decodeFinance = Schema.decodeUnknownOption(Finance);
+
 export function monthlyPerformance(records: readonly CompanyBrainRecordSummary[]) {
   const seen = new Set<string>();
   return records
     .flatMap((record) => {
       const month = String(record.fields.month ?? "");
-      const values = performanceValues(performanceDraft(month, record));
-      // The listing is newest first. Two edits for a month must never double the revenue.
-      if (!values || seen.has(month)) return [];
+      const decoded = decodeFinance(record.fields.finance);
+      const finance = decoded._tag === "Some" ? decoded.value : null;
+      const books = finance?.sources.QuickBooks;
+      const draft = performanceDraft(month, record);
+      const manual = performanceValues(draft);
+      if ((!manual && !finance) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || seen.has(month))
+        return [];
       seen.add(month);
-      const { revenue, costs, outcomes, accepted, reworked } = values;
-      const profit = (Math.round(revenue * 100) - Math.round(costs * 100)) / 100;
+      const counts = manual ?? performanceValues({ ...draft, revenue: "0", costs: "0" });
+      const outcomes = counts?.outcomes ?? null,
+        accepted = counts?.accepted ?? null,
+        reworked = counts?.reworked ?? null;
+      // Invoices, card payments and the ledger overlap. Only the P&L can replace manual totals.
+      const revenue = books?.revenue ?? manual?.revenue ?? null;
+      const costs = books?.costs ?? manual?.costs ?? null;
+      const profit =
+        revenue === null || costs === null
+          ? null
+          : (Math.round(revenue * 100) - Math.round(costs * 100)) / 100;
       return [
         {
-          ...values,
+          month,
           record,
+          finance,
+          revenue,
+          costs,
           profit,
-          margin: revenue > 0 ? profit / revenue : null,
-          costPerOutcome: outcomes ? costs / outcomes : null,
+          outcomes,
+          accepted,
+          reworked,
+          margin: revenue !== null && revenue > 0 && profit !== null ? profit / revenue : null,
+          costPerOutcome: outcomes && costs !== null ? costs / outcomes : null,
           quality:
             accepted !== null && reworked !== null && accepted + reworked > 0
               ? accepted / (accepted + reworked)
@@ -160,11 +196,11 @@ export function machineReadings(snapshot: HostResourcesSnapshot | null, m: M) {
 
 export function performanceChart(months: readonly PerformanceMonth[]) {
   const recent = months.slice(-12);
-  const peak = Math.max(0, ...recent.map((row) => Math.max(row.revenue, row.costs)));
+  const peak = Math.max(0, ...recent.map((row) => Math.max(row.revenue ?? 0, row.costs ?? 0)));
   return recent.map((row) => ({
     row,
-    revenue: peak ? (100 * row.revenue) / peak : 0,
-    costs: peak ? (100 * row.costs) / peak : 0,
+    revenue: peak ? (100 * Math.max(0, row.revenue ?? 0)) / peak : 0,
+    costs: peak ? (100 * Math.max(0, row.costs ?? 0)) / peak : 0,
   }));
 }
 
@@ -174,7 +210,8 @@ export function performanceEdit(
   edit: PerformanceMonth | undefined,
   m: M,
 ) {
-  const set = performanceValues(draft);
+  const locked = edit?.finance?.sources.QuickBooks !== undefined;
+  const set = performanceValues(locked ? { ...draft, revenue: "0", costs: "0" } : draft);
   const duplicate = months.some(
     (month) => month.month === set?.month && month.record.id !== edit?.record.id,
   );
@@ -190,7 +227,14 @@ export function performanceEdit(
         ? {
             collection: PERFORMANCE,
             ...(edit ? { recordId: edit.record.id } : { title: set.month }),
-            set,
+            set: locked
+              ? {
+                  month: set.month,
+                  outcomes: set.outcomes,
+                  accepted: set.accepted,
+                  reworked: set.reworked,
+                }
+              : set,
           }
         : null,
   };
@@ -246,4 +290,53 @@ export function performanceTrend(
           minimumFractionDigits: 0,
         }).format(delta);
   return { line: line.includes("L") ? line : null, change };
+}
+
+export function editablePerformanceFields(edit: PerformanceMonth | undefined) {
+  return performanceKeys.filter(
+    (key) =>
+      !edit?.finance ||
+      (key !== "month" &&
+        (!edit.finance.sources.QuickBooks || (key !== "revenue" && key !== "costs"))),
+  );
+}
+
+export function financialSources(row: PerformanceMonth | undefined, locale: string, m: M) {
+  const finance = row?.finance;
+  if (!finance) return null;
+  const { sources, unavailable, refreshedAt } = finance;
+  const money = new Intl.NumberFormat(locale, { style: "currency", currency: "USD" });
+  const stamp = Date.parse(refreshedAt);
+  const expenses = (["Vercel", "Supabase", "Google Cloud", "AWS"] as const).flatMap((name) => {
+    const source = sources[name];
+    return source ? [{ name, amount: source.cost }] : [];
+  });
+  const max = Math.max(0, ...expenses.map((x) => x.amount));
+  const lines = [
+    ...(sources.Stripe
+      ? [
+          { name: m(msg("Stripe net sales")), amount: sources.Stripe.sales },
+          { name: m(msg("Stripe fees")), amount: sources.Stripe.fees },
+        ]
+      : []),
+    ...(sources.Mercury
+      ? [
+          { name: m(msg("Mercury inflow")), amount: sources.Mercury.inflow },
+          { name: m(msg("Mercury outflow")), amount: sources.Mercury.outflow },
+        ]
+      : []),
+  ];
+  return {
+    basis: sources.QuickBooks ? "QuickBooks" : row?.revenue != null ? m(msg("Manual")) : "–",
+    time: Number.isFinite(stamp)
+      ? new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(stamp)
+      : "–",
+    expenses: expenses.map(({ name, amount }) => ({
+      name,
+      value: money.format(amount),
+      percent: max ? (100 * Math.max(0, amount)) / max : 0,
+    })),
+    lines: lines.map(({ name, amount }) => ({ name, value: money.format(amount) })),
+    failed: unavailable.length ? m(msg("Unavailable")) + " · " + unavailable.join(", ") : null,
+  };
 }

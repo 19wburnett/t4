@@ -210,6 +210,38 @@ describe("teamOf", () => {
 });
 
 describe("company overview", () => {
+  it("never adds processor, bank and infrastructure figures to QuickBooks totals", () => {
+    const sources = {
+      QuickBooks: { revenue: 2500, costs: 1000 },
+      Stripe: { sales: 2200, fees: 35 },
+      AWS: { cost: 250 },
+      Mercury: { inflow: 2165, outflow: 1000 },
+    };
+    const finance = { sources, refreshedAt: "2026-04-05T01:00:00Z", unavailable: [] };
+    const [row] = monthlyPerformance([
+      record({ month: "2026-04", finance, outcomes: 5, revenue: 20, costs: 15 }),
+    ]);
+    expect(row).toMatchObject({
+      revenue: 2500,
+      costs: 1000,
+      profit: 1500,
+      margin: 0.6,
+      costPerOutcome: 200,
+    });
+    const input = performanceEdit(
+      performanceDraft("2026-04", row!.record),
+      [row!],
+      row,
+      mSource,
+    ).input;
+    expect(input?.set).toEqual({ month: "2026-04", outcomes: 5, accepted: null, reworked: null });
+    expect(
+      monthlyPerformance([
+        record({ month: "2026-04", finance: { ...finance, sources: { Stripe: sources.Stripe } } }),
+      ])[0],
+    ).toMatchObject({ revenue: null, costs: null, margin: null });
+  });
+
   it("keeps unreported targets separate from zero and respects upper limits", () => {
     const team = teamOf({
       environmentId,

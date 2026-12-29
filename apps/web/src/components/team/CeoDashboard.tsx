@@ -2,7 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   PERFORMANCE,
   performanceFields,
-  performanceKeys,
+  editablePerformanceFields,
+  financialSources,
   performanceDraft,
   performanceMetrics,
   performanceEdit,
@@ -52,6 +53,7 @@ export function CeoDashboard({ environmentId, projectId }: TeamPlace) {
   const [editing, setEditing] = useState<"new" | PerformanceMonth | null>(null);
   const metrics = performanceMetrics(row, locale, m);
   const chart = performanceChart(months);
+  const sources = financialSources(row, locale, m);
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
@@ -86,6 +88,17 @@ export function CeoDashboard({ environmentId, projectId }: TeamPlace) {
           </Button>
         ) : null}
       </div>
+      {sources ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">
+            <T>Financial sources</T> · {sources.basis}
+          </span>
+          <span>{sources.time}</span>
+          {sources.failed ? (
+            <span className="text-warning-foreground">{sources.failed}</span>
+          ) : null}
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-3 @xl:grid-cols-3">
         {metrics.map(({ label, value, key }) => {
           const trend = performanceTrend(months, row, key, locale);
@@ -114,6 +127,7 @@ export function CeoDashboard({ environmentId, projectId }: TeamPlace) {
                   "text-xl font-semibold tracking-tight wrap-anywhere tabular-nums @2xl:text-3xl",
                   row &&
                     (key === "profit" || key === "margin") &&
+                    row.profit !== null &&
                     row.profit < 0 &&
                     "text-error-foreground",
                 )}
@@ -160,6 +174,38 @@ export function CeoDashboard({ environmentId, projectId }: TeamPlace) {
           );
         })}
       </div>
+      {sources && (sources.lines.length > 0 || sources.expenses.length > 0) ? (
+        <section className="grid gap-5 rounded-xl border border-border/60 bg-card p-4 @xl:grid-cols-2">
+          {sources.expenses.length ? (
+            <div className="flex flex-col gap-3">
+              {sources.expenses.map(({ name, value, percent }) => (
+                <div key={name} className="flex flex-col gap-1">
+                  <div className="flex justify-between gap-2 text-sm">
+                    <span>{name}</span>
+                    <span className="font-medium tabular-nums">{value}</span>
+                  </div>
+                  <div className="h-1 rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-warning"
+                      style={{ width: percent + "%" }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {sources.lines.length ? (
+            <div className="grid grid-cols-2 gap-3">
+              {sources.lines.map(({ name, value }) => (
+                <div key={name} className="rounded-lg bg-muted/50 p-3">
+                  <div className="text-xs text-muted-foreground">{name}</div>
+                  <div className="mt-1 font-semibold wrap-anywhere tabular-nums">{value}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       <section className="rounded-xl border border-border/60 bg-card p-5">
         <div className="flex flex-wrap items-center gap-4 text-xs">
           <h3 className="mr-auto text-sm font-medium">
@@ -288,7 +334,7 @@ function MonthDialog({
         >
           <DialogPanel>
             <div className="grid grid-cols-2 gap-3">
-              {performanceKeys.map((key) => (
+              {editablePerformanceFields(edit).map((key) => (
                 <Label key={key} className="flex flex-col items-start">
                   {m(performanceFields[key])}
                   <Input
