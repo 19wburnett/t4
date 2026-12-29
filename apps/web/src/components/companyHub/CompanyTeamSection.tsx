@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { TeamMember } from "@t3tools/client-runtime/state/team";
-import { T, useMessages } from "gt-react";
-import { PlusIcon, UsersIcon } from "lucide-react";
+import {
+  buildEmployeeOrgTree,
+  type EmployeeOrgNode,
+  type TeamMember,
+} from "@t3tools/client-runtime/state/team";
+import { T, useMessages, Var } from "gt-react";
+import { ChevronRightIcon, PlusIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { CompanyWorkspaceEntry } from "~/companyWorkspace";
@@ -20,6 +24,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "..
 export function CompanyTeamSection(props: { readonly entry: CompanyWorkspaceEntry }) {
   const places = placesOf(props.entry);
   const team = useTeam([places]);
+  const orgTree = buildEmployeeOrgTree(team);
   const canHire = useAtomValue(teamEnvironment.hire.permissionAtom(places[0]!.environmentId));
   const [hiring, setHiring] = useState(false);
   return (
@@ -35,7 +40,7 @@ export function CompanyTeamSection(props: { readonly entry: CompanyWorkspaceEntr
           </Button>
         </div>
       </div>
-      {team.length === 0 ? (
+      {orgTree.length === 0 ? (
         <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -55,13 +60,57 @@ export function CompanyTeamSection(props: { readonly entry: CompanyWorkspaceEntr
         </Empty>
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
-          {team.map((member) => (
-            <EmployeeCard key={`${member.environmentId}:${member.id}`} member={member} />
+          {orgTree.map((node) => (
+            <EmployeeBranch key={`${node.member.environmentId}:${node.member.id}`} node={node} />
           ))}
         </div>
       )}
       {hiring ? <HireDialog companies={[props.entry]} onClose={() => setHiring(false)} /> : null}
     </section>
+  );
+}
+
+function EmployeeBranch({ node }: { readonly node: EmployeeOrgNode<TeamMember> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <EmployeeCard member={node.member} />
+      {node.reports.length > 0 ? (
+        <div className="flex flex-col gap-1.5 pl-3">
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            aria-expanded={open}
+            onClick={() => setOpen((current) => !current)}
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn("size-3 transition-transform", open && "rotate-90")}
+            />
+            {open ? (
+              <T>
+                Hide <Var>{node.totalReports}</Var> direct reports
+              </T>
+            ) : (
+              <T>
+                Show <Var>{node.totalReports}</Var> direct reports
+              </T>
+            )}
+          </Button>
+          {open ? (
+            <div className="flex flex-col gap-1.5 border-l border-border/60 pl-2.5">
+              {node.reports.map((child) => (
+                <EmployeeBranch
+                  key={`${child.member.environmentId}:${child.member.id}`}
+                  node={child}
+                />
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 

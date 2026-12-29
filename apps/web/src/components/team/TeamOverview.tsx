@@ -1,13 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  buildEmployeeOrgTree,
+  type EmployeeOrgNode,
   teamOverview,
   improvementRequest,
   inviteCounts,
   type TeamMember,
 } from "@t3tools/client-runtime/state/team";
-import { T, useGT, useMessages, useLocale } from "gt-react";
+import { T, useGT, useMessages, useLocale, Var } from "gt-react";
 import {
   ArrowUpRightIcon,
+  ChevronRightIcon,
   CpuIcon,
   HistoryIcon,
   PencilIcon,
@@ -44,6 +47,7 @@ export function TeamOverview(props: {
   readonly onManage: () => void;
 }) {
   const team = useTeam(props.companies.map(placesOf));
+  const orgTree = buildEmployeeOrgTree(team);
   const m = useMessages();
   const locale = useLocale();
   const { stats, refinements, changes } = teamOverview(team, m);
@@ -107,8 +111,8 @@ export function TeamOverview(props: {
               )}
             </div>
           ) : null}
-          {team.map((member) => (
-            <Scorecard key={keyOf(member)} member={member} />
+          {orgTree.map((node) => (
+            <ScorecardBranch key={keyOf(node.member)} node={node} />
           ))}
         </div>
         <div className="flex min-w-0 flex-col gap-3">
@@ -182,7 +186,34 @@ export function TeamOverview(props: {
   );
 }
 
-function Scorecard({ member }: { readonly member: TeamMember }) {
+function ScorecardBranch({ node }: { readonly node: EmployeeOrgNode<TeamMember> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="flex flex-col gap-2">
+      <Scorecard
+        member={node.member}
+        reportCount={node.totalReports}
+        reportsOpen={open}
+        onToggleReports={node.reports.length > 0 ? () => setOpen((current) => !current) : undefined}
+      />
+      {open && node.reports.length > 0 ? (
+        <div className="ml-4 flex flex-col gap-2 border-l border-border/60 pl-3">
+          {node.reports.map((child) => (
+            <ScorecardBranch key={keyOf(child.member)} node={child} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Scorecard(props: {
+  readonly member: TeamMember;
+  readonly reportCount?: number;
+  readonly reportsOpen?: boolean;
+  readonly onToggleReports?: (() => void) | undefined;
+}) {
+  const { member, reportCount = 0, reportsOpen = false, onToggleReports } = props;
   const gt = useGT();
   const openEmployee = useOpenEmployee();
   const [editing, setEditing] = useState(false);
@@ -228,6 +259,31 @@ function Scorecard({ member }: { readonly member: TeamMember }) {
       ) : (
         <div className="text-xs text-muted-foreground">{board ? <T>No numbers yet</T> : "–"}</div>
       )}
+      {onToggleReports !== undefined && reportCount > 0 ? (
+        <div>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost-muted"
+            aria-expanded={reportsOpen}
+            onClick={onToggleReports}
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn("size-3 transition-transform", reportsOpen && "rotate-90")}
+            />
+            {reportsOpen ? (
+              <T>
+                Hide <Var>{reportCount}</Var> direct reports
+              </T>
+            ) : (
+              <T>
+                Show <Var>{reportCount}</Var> direct reports
+              </T>
+            )}
+          </Button>
+        </div>
+      ) : null}
       {editing && board ? (
         <EditNumbersDialog employee={member} kpis={board.kpis} onClose={() => setEditing(false)} />
       ) : null}

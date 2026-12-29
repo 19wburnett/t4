@@ -109,6 +109,111 @@ export const MANAGER_FIELD = "manager";
 export const isEmployeeManager = (fields: Readonly<Record<string, unknown>>): boolean =>
   fields[MANAGER_FIELD] === true || fields[MANAGER_FIELD] === "true";
 
+/** In a record when this employee works under another employee (their manager's record id). */
+export const REPORTS_TO_FIELD = "reports_to";
+
+export const employeeReportsTo = (fields: Readonly<Record<string, unknown>>): string | null => {
+  const value = textField(fields, REPORTS_TO_FIELD) || textField(fields, "reportsTo");
+  return value === "" ? null : value;
+};
+
+export interface EmployeeOrgMember {
+  readonly environmentId: string;
+  readonly projectId: string;
+  readonly id: string;
+  readonly name: string;
+  readonly lead?: boolean;
+  readonly manager?: boolean;
+  readonly reportsTo: string | null;
+}
+
+export interface EmployeeOrgNode<T extends EmployeeOrgMember> {
+  readonly member: T;
+  readonly reports: ReadonlyArray<EmployeeOrgNode<T>>;
+  readonly totalReports: number;
+}
+
+/**
+ * Organizes employees into an org tree using `reportsTo` within each company.
+ * Missing, self-referential, or cyclic `reportsTo` references promote to top level so nobody disappears.
+ */
+export function buildEmployeeOrgTree<T extends EmployeeOrgMember>(
+  employees: ReadonlyArray<T>,
+): ReadonlyArray<EmployeeOrgNode<T>> {
+  const keyOf = (member: Pick<T, "environmentId" | "projectId" | "id">) =>
+    `${member.environmentId}\u0000${member.projectId}\u0000${member.id}`;
+  const byKey = new Map<string, T>();
+  for (const member of employees) byKey.set(keyOf(member), member);
+
+  const parentKeyOf = (member: T): string | null => {
+    const parentId = member.reportsTo?.trim() ?? "";
+    if (parentId === "" || parentId === member.id) return null;
+    const candidateKey = `${member.environmentId}\u0000${member.projectId}\u0000${parentId}`;
+    return byKey.has(candidateKey) ? candidateKey : null;
+  };
+
+  // Break any cycles deterministically before assembling children.
+  const effectiveParent = new Map<string, string | null>();
+  for (const member of employees) {
+    const startKey = keyOf(member);
+    const parentKey = parentKeyOf(member);
+    if (parentKey === null) {
+      effectiveParent.set(startKey, null);
+      continue;
+    }
+    const seen = new Set<string>([startKey]);
+    let cursor: string | null = parentKey;
+    let cyclic = false;
+    while (cursor !== null) {
+      if (seen.has(cursor)) {
+        cyclic = true;
+        break;
+      }
+      seen.add(cursor);
+      const next = byKey.get(cursor);
+      cursor = next === undefined ? null : parentKeyOf(next);
+    }
+    effectiveParent.set(startKey, cyclic ? null : parentKey);
+  }
+
+  const childrenByParent = new Map<string, Array<T>>();
+  const roots: Array<T> = [];
+  for (const member of employees) {
+    const parentKey = effectiveParent.get(keyOf(member)) ?? null;
+    if (parentKey === null) {
+      roots.push(member);
+    } else {
+      const list = childrenByParent.get(parentKey);
+      if (list === undefined) childrenByParent.set(parentKey, [member]);
+      else list.push(member);
+    }
+  }
+
+  const compare = (left: T, right: T): number =>
+    Number(Boolean(right.lead)) - Number(Boolean(left.lead)) ||
+    Number(Boolean(right.manager) || (childrenByParent.get(keyOf(right))?.length ?? 0) > 0) -
+      Number(Boolean(left.manager) || (childrenByParent.get(keyOf(left))?.length ?? 0) > 0) ||
+    left.name.localeCompare(right.name);
+
+  const buildNode = (member: T): EmployeeOrgNode<T> => {
+    const direct = [...(childrenByParent.get(keyOf(member)) ?? [])].sort(compare);
+    const reports = direct.map(buildNode);
+    const totalReports = reports.reduce((sum, child) => sum + 1 + child.totalReports, 0);
+    return { member, reports, totalReports };
+  };
+
+  return [...roots].sort(compare).map(buildNode);
+}
+
+export function hasMatchingOrgDescendant<T extends EmployeeOrgMember>(
+  node: EmployeeOrgNode<T>,
+  predicate: (member: T) => boolean,
+): boolean {
+  return node.reports.some(
+    (child) => predicate(child.member) || hasMatchingOrgDescendant(child, predicate),
+  );
+}
+
 /** "80%" and "$5", but "3 calls". */
 export const withUnit = (amount: string | number, unit = ""): string =>
   `${amount}${/^\p{L}{2,}/u.test(unit) ? " " : ""}${unit}`;

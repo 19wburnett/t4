@@ -52,6 +52,7 @@ import {
   PAUSED_FIELD,
   pausedDuties,
   readEmployeeFile,
+  REPORTS_TO_FIELD,
   TEAM_COLLECTION,
   writeEmployeeFile,
 } from "@t3tools/shared/companyTeam";
@@ -686,6 +687,7 @@ const make = Effect.gen(function* () {
           model: input.modelSelection.model,
           ...(input.manager === true ? { [MANAGER_FIELD]: true } : {}),
           ...(input.lead === true ? { [LEAD_FIELD]: true } : {}),
+          ...(input.reportsTo != null ? { [REPORTS_TO_FIELD]: input.reportsTo } : {}),
         },
         body: writeEmployeeFile("", { job: input.job }),
       })
@@ -813,14 +815,19 @@ const make = Effect.gen(function* () {
         if (changed._tag === "refused") {
           return yield* failure("invalid_input", changed.reason);
         }
+        if (input.reportsTo === input.employeeId) {
+          return yield* failure("invalid_input", "An employee cannot report to themselves.");
+        }
         const set: Record<string, string | boolean> = {
           ...(input.role === undefined ? {} : { role: input.role }),
           ...(input.manager === true ? { [MANAGER_FIELD]: true } : {}),
           ...(input.lead === true ? { [LEAD_FIELD]: true } : {}),
+          ...(typeof input.reportsTo === "string" ? { [REPORTS_TO_FIELD]: input.reportsTo } : {}),
         };
         const unset = [
           ...(input.manager === false ? [MANAGER_FIELD] : []),
           ...(input.lead === false ? [LEAD_FIELD] : []),
+          ...(input.reportsTo === null ? [REPORTS_TO_FIELD, "reportsTo"] : []),
         ];
         const saved = yield* brain
           .saveRecord({

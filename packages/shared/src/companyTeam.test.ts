@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildEmployeeOrgTree,
   changeMemory,
   employeeChatId,
   employeeProviderOf,
+  employeeReportsTo,
+  hasMatchingOrgDescendant,
   isEmployeeChatId,
   isEmployeeManager,
   MEMORY_MAX_CHARS,
@@ -129,5 +132,62 @@ describe("employeeChatId", () => {
     expect(isEmployeeChatId(id)).toBe(true);
     expect(id).not.toBe(employeeChatId("p", "1:Ana: sales"));
     expect(id).not.toBe(employeeChatId("p:1", "Ana: sales", 2));
+  });
+});
+
+describe("buildEmployeeOrgTree", () => {
+  const member = (
+    id: string,
+    name: string,
+    options: {
+      readonly env?: string;
+      readonly project?: string;
+      readonly lead?: boolean;
+      readonly manager?: boolean;
+      readonly reportsTo?: string | null;
+    } = {},
+  ) => ({
+    environmentId: options.env ?? "env-1",
+    projectId: options.project ?? "proj-1",
+    id,
+    name,
+    lead: options.lead ?? false,
+    manager: options.manager ?? false,
+    reportsTo: options.reportsTo ?? null,
+  });
+
+  it("parses reports_to and reportsTo fields cleanly", () => {
+    expect(employeeReportsTo({ reports_to: "bea" })).toBe("bea");
+    expect(employeeReportsTo({ reportsTo: "otto" })).toBe("otto");
+    expect(employeeReportsTo({ reports_to: "  " })).toBeNull();
+    expect(employeeReportsTo({})).toBeNull();
+  });
+
+  it("nests direct reports under managers, sorts leads first, and counts descendants", () => {
+    const tree = buildEmployeeOrgTree([
+      member("nora", "Nora", { reportsTo: "bea" }),
+      member("cal", "Cal", { reportsTo: "bea" }),
+      member("bea", "Bea", { manager: true }),
+      member("cleo", "Cleo", { lead: true, manager: true }),
+      member("sloane", "Sloane", { reportsTo: "cleo" }),
+    ]);
+    expect(tree.map((node) => node.member.id)).toEqual(["cleo", "bea"]);
+    expect(tree[0]?.totalReports).toBe(1);
+    expect(tree[0]?.reports.map((node) => node.member.id)).toEqual(["sloane"]);
+    expect(tree[1]?.totalReports).toBe(2);
+    expect(tree[1]?.reports.map((node) => node.member.id)).toEqual(["cal", "nora"]);
+    expect(hasMatchingOrgDescendant(tree[1]!, (entry) => entry.id === "nora")).toBe(true);
+    expect(hasMatchingOrgDescendant(tree[0]!, (entry) => entry.id === "nora")).toBe(false);
+  });
+
+  it("promotes cyclic, self-referential, missing, or cross-company references to top level", () => {
+    const tree = buildEmployeeOrgTree([
+      member("a", "Alice", { reportsTo: "b" }),
+      member("b", "Bob", { reportsTo: "a" }),
+      member("c", "Carl", { reportsTo: "c" }),
+      member("d", "Dana", { reportsTo: "missing" }),
+      member("e", "Eli", { project: "proj-2", reportsTo: "a" }),
+    ]);
+    expect(tree.map((node) => node.member.id)).toEqual(["a", "b", "c", "d", "e"]);
   });
 });

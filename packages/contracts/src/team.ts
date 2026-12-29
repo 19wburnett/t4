@@ -160,6 +160,8 @@ export const TeamHireInput = Schema.Struct({
   worksOnCode: Schema.optionalKey(Schema.Boolean),
   /** Orchestrates specialist teammates, pushes back on weak answers, and reviews high-stakes work. */
   manager: Schema.optionalKey(Schema.Boolean),
+  /** Record id of the employee this person works under, if any. */
+  reportsTo: Schema.optionalKey(Schema.NullOr(CompanyBrainRecordId)),
   duties: Schema.Array(EmployeeDuty).check(Schema.isMaxLength(12)),
   kpis: Schema.optionalKey(EmployeeKpis),
   workday: Schema.optionalKey(EmployeeWorkday),
@@ -207,6 +209,8 @@ export const TeamUpdateInput = Schema.Struct({
   role: Schema.optionalKey(EmployeeRole),
   job: Schema.optionalKey(EmployeeJob),
   manager: Schema.optionalKey(Schema.Boolean),
+  /** Record id of the employee this person works under, or null to put them at the top level. */
+  reportsTo: Schema.optionalKey(Schema.NullOr(CompanyBrainRecordId)),
   /** Lines to add to their memory. */
   remember: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   /** Lines to take out of it, word for word. */

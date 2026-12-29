@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import { type KpiDraft, kpiDraftsOf, kpisOf } from "@t3tools/client-runtime/state/team";
+import { CompanyBrainRecordId } from "@t3tools/contracts/companyBrain";
 import { DEFAULT_WORKDAY } from "@t3tools/contracts/team";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { findProviderModel, isProviderRunnable } from "@t3tools/shared/listedModels";
@@ -46,7 +47,9 @@ import { KpiFields } from "./KpiFields";
 import { type EmployeeTemplate, FIRST_HIRES, MORE_HIRES, SOMEONE_ELSE } from "./employeeTemplates";
 import { reportTeamFailure } from "./reportTeamFailure";
 import { useDesign } from "./useDesign";
-import { placesOf } from "./useTeam";
+import { placesOf, useTeam } from "./useTeam";
+
+const NO_MANAGER = "__none__";
 
 export function HireDialog(props: {
   readonly companies: ReadonlyArray<CompanyWorkspaceEntry>;
@@ -314,6 +317,10 @@ function HireForm(props: {
   const kpis = kpisOf(numbers);
   const [worksOnCode, setWorksOnCode] = useState(template.worksOnCode === true);
   const [manager, setManager] = useState(template.manager === true);
+  const [reportsTo, setReportsTo] = useState<CompanyBrainRecordId | null>(null);
+  const teammates = useTeam([[place]]);
+  const selectedManager =
+    reportsTo === null ? null : (teammates.find((candidate) => candidate.id === reportsTo) ?? null);
   const hasCode = project?.codebaseProjectId != null;
 
   const canHire = useAtomValue(teamEnvironment.hire.permissionAtom(place.environmentId));
@@ -339,6 +346,7 @@ function HireForm(props: {
         modelSelection,
         ...(hasCode && worksOnCode ? { worksOnCode } : {}),
         ...(manager ? { manager: true } : {}),
+        ...(selectedManager !== null ? { reportsTo: selectedManager.id } : {}),
         ...(hasWork
           ? {
               kpis,
@@ -499,6 +507,35 @@ function HireForm(props: {
             </ul>
           </Field>
         )}
+        {teammates.length > 0 ? (
+          <Field label={<T>Reports to</T>}>
+            <Select
+              value={selectedManager?.id ?? NO_MANAGER}
+              onValueChange={(value) => {
+                if (value === null || value === NO_MANAGER) setReportsTo(null);
+                else setReportsTo(CompanyBrainRecordId.make(value));
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Reports to`}>
+                <SelectValue>
+                  {selectedManager === null
+                    ? gt`Top level (none)`
+                    : `${selectedManager.name} · ${selectedManager.role}`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value={NO_MANAGER}>
+                  <T>Top level (none)</T>
+                </SelectItem>
+                {teammates.map((candidate) => (
+                  <SelectItem key={candidate.id} value={candidate.id}>
+                    {candidate.name} · {candidate.role}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Field>
+        ) : null}
         <Label className="cursor-pointer">
           <Checkbox checked={manager} onCheckedChange={(checked) => setManager(checked === true)} />
           <T>Manages teammates (orchestrates and reviews their work)</T>

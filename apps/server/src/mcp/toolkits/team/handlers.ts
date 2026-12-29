@@ -1,4 +1,7 @@
-import { CompanyBrainCollectionId } from "@t3tools/contracts/companyBrain";
+import {
+  CompanyBrainCollectionId,
+  type CompanyBrainRecordId,
+} from "@t3tools/contracts/companyBrain";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { EmployeeWorkState, TeamError } from "@t3tools/contracts/team";
@@ -246,6 +249,14 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
           message: "Say which provider they run on: pass providerInstanceId and model.",
         });
       }
+      const records = input.reportsTo ? yield* teamOf(projectId) : [];
+      const managerRecord =
+        input.reportsTo == null ? undefined : findEmployee(records, input.reportsTo);
+      if (input.reportsTo != null && managerRecord === undefined) {
+        return yield* refuse(
+          `Unknown manager "${input.reportsTo}". On the team: ${records.map(({ title }) => title).join(", ") || "nobody"}.`,
+        );
+      }
       const hired = yield* (yield* Team.Team)
         .hire(
           {
@@ -256,6 +267,7 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
             modelSelection,
             worksOnCode: input.worksOnCode === true,
             ...(input.manager === undefined ? {} : { manager: input.manager }),
+            ...(managerRecord === undefined ? {} : { reportsTo: managerRecord.id }),
             duties: input.duties ?? [],
             ...(input.numbers === undefined ? {} : { kpis: input.numbers }),
             ...(input.workday === undefined ? {} : { workday: input.workday }),
@@ -297,13 +309,25 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
             "Only the user changes this: in the side panel, or by telling the employee it is about.",
           );
         }
-        const { job, numbers, workday, lead } = input;
+        const { job, numbers, workday, lead, reportsTo } = input;
         yield* refuseFromOutside(caller, "change what you are measured by");
         if (self !== undefined && lead !== undefined) {
           return yield* denied("The user decides who leads the team, in the side panel.");
         }
-        if ([job, numbers, workday, lead].every((part) => part === undefined)) {
-          return yield* refuse("Say what to change: job, numbers, workday or lead.");
+        if ([job, numbers, workday, lead, reportsTo].every((part) => part === undefined)) {
+          return yield* refuse("Say what to change: job, numbers, workday, lead or reportsTo.");
+        }
+        let resolvedReportsTo: CompanyBrainRecordId | null | undefined = undefined;
+        if (reportsTo === null) {
+          resolvedReportsTo = null;
+        } else if (reportsTo !== undefined) {
+          const managerRecord = findEmployee(records, reportsTo);
+          if (managerRecord === undefined) {
+            return yield* refuse(
+              `Unknown manager "${reportsTo}". On the team: ${records.map(({ title }) => title).join(", ") || "nobody"}.`,
+            );
+          }
+          resolvedReportsTo = managerRecord.id;
         }
         yield* team
           .update({
@@ -312,6 +336,7 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
             ...(numbers === undefined ? {} : { kpis: numbers }),
             ...(workday === undefined ? {} : { workday }),
             ...(lead === undefined ? {} : { lead }),
+            ...(resolvedReportsTo === undefined ? {} : { reportsTo: resolvedReportsTo }),
           })
           .pipe(Effect.mapError(failure));
         return { message: `Changed for ${employee.title}. It counts from their next message on.` };

@@ -8,6 +8,8 @@ import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-tas
 import { type EnvironmentProject } from "@t3tools/client-runtime/state/models";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  buildEmployeeOrgTree,
+  type EmployeeOrgNode,
   teamOverview,
   improvementRequest,
   inviteCounts,
@@ -32,7 +34,7 @@ import {
 } from "@t3tools/client-runtime/state/team";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { TeamUpdateInput } from "@t3tools/contracts/team";
-import { useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { serverEnvironment } from "../../state/server.ts";
 import {
   coverageAtom,
@@ -70,6 +72,7 @@ export function EmployeeOverview({
   const canDesign = useAtomValue(teamEnvironment.design.permissionAtom(environmentId));
   const canPause = useAtomValue(teamEnvironment.setPaused.permissionAtom(environmentId));
   const team = useAtomValue(placeTeamAtom(JSON.stringify([environmentId, projectId])));
+  const orgTree = buildEmployeeOrgTree(team);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const modelSelection = scheduledTaskDefaultModel(config, company);
   const gaps = useAtomValue(coverageAtom(JSON.stringify([environmentId, projectId])));
@@ -84,7 +87,16 @@ export function EmployeeOverview({
   const [wish, setWish] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [expandedManagers, setExpandedManagers] = useState<ReadonlySet<string>>(() => new Set());
   if (!supported) return null;
+  const toggleManager = (employeeId: string) => {
+    setExpandedManagers((current) => {
+      const next = new Set(current);
+      if (next.has(employeeId)) next.delete(employeeId);
+      else next.add(employeeId);
+      return next;
+    });
+  };
 
   const report = (result: Parameters<typeof squashAtomCommandFailure>[0]) => {
     const error = squashAtomCommandFailure(result);
@@ -233,114 +245,141 @@ export function EmployeeOverview({
           ))}
         </Section>
       ) : null}
-      {team.map((member) => {
-        const { name, board, id } = member;
-
-        return (
-          <Section
-            key={id}
-            title={[name, member.role, member.paused ? m(msg("Paused")) : ""]
-              .filter(Boolean)
-              .join(" · ")}
-          >
-            <View layout={{ padding: 16, gap: 10 }}>
-              {member.lead ? (
-                <Text
-                  numberOfLines={0}
-                  fontSize={16}
-                  fontWeight="semibold"
-                  color={theme.foreground}
-                >
-                  {m(msg("Runs the team"))}
-                </Text>
-              ) : null}
-              {board?.kpis.map((kpi) => (
-                <View layout={{ gap: 8 }} key={kpi.name}>
-                  <Text
-                    numberOfLines={0}
-                    fontSize={16}
-                    fontWeight="semibold"
-                    color={theme.foreground}
-                  >
-                    {kpi.name}
-                  </Text>
-                  <Text numberOfLines={0} fontSize={14} color={theme.muted}>
-                    {kpiStandingText(kpi, locale, m)}
-                  </Text>
-                </View>
-              ))}
-              {board && canChange ? (
-                <Button
-                  fullWidth
-                  label={editing === id ? m(msg("Close")) : m(msg("Manage"))}
-                  onPress={() => setEditing(editing === id ? null : id)}
-                />
-              ) : null}
-              {editing === id && board && canChange ? (
-                <View layout={{ gap: 8 }}>
-                  <Editor
-                    member={member}
-                    busy={busy}
-                    save={async (changes) => {
-                      if (await save(member, changes)) setEditing(null);
-                    }}
-                  />
-                  <WorkEntry
-                    label={m(msg("Something to do"))}
-                    busy={busy}
-                    add
-                    send={(title) => save(member, { work: { _tag: "add", title } })}
-                  />
-                  {board.work
-                    .filter((item) => item.state !== "done" && item.state !== "dropped")
-                    .map((item) => (
-                      <View layout={{ gap: 8 }} key={item.id}>
-                        <Text
-                          numberOfLines={0}
-                          fontSize={16}
-                          fontWeight="semibold"
-                          color={theme.foreground}
-                        >
-                          {item.title}
-                        </Text>
-                        {item.note ? (
-                          <Text numberOfLines={0} fontSize={14} color={theme.muted}>
-                            {item.note}
-                          </Text>
-                        ) : null}
+      {(() => {
+        const renderBranch = (
+          node: EmployeeOrgNode<TeamMember>,
+          managerName?: string,
+        ): ReactNode => {
+          const { member, reports, totalReports } = node;
+          const { name, board, id } = member;
+          const reportsOpen = expandedManagers.has(id);
+          return (
+            <View key={id} layout={managerName ? { gap: 12, paddingLeft: 16 } : { gap: 12 }}>
+              <Section
+                title={[
+                  name,
+                  member.role,
+                  managerName ? m(msg`Reports to ${{ name: managerName }}`) : "",
+                  member.paused ? m(msg("Paused")) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              >
+                <View layout={{ padding: 16, gap: 10 }}>
+                  {member.lead ? (
+                    <Text
+                      numberOfLines={0}
+                      fontSize={16}
+                      fontWeight="semibold"
+                      color={theme.foreground}
+                    >
+                      {m(msg("Runs the team"))}
+                    </Text>
+                  ) : null}
+                  {board?.kpis.map((kpi) => (
+                    <View layout={{ gap: 8 }} key={kpi.name}>
+                      <Text
+                        numberOfLines={0}
+                        fontSize={16}
+                        fontWeight="semibold"
+                        color={theme.foreground}
+                      >
+                        {kpi.name}
+                      </Text>
+                      <Text numberOfLines={0} fontSize={14} color={theme.muted}>
+                        {kpiStandingText(kpi, locale, m)}
+                      </Text>
+                    </View>
+                  ))}
+                  {reports.length > 0 ? (
+                    <Button
+                      fullWidth
+                      label={
+                        reportsOpen
+                          ? m(msg`Hide ${{ count: totalReports }} direct reports`)
+                          : m(msg`Show ${{ count: totalReports }} direct reports`)
+                      }
+                      onPress={() => toggleManager(id)}
+                    />
+                  ) : null}
+                  {board && canChange ? (
+                    <Button
+                      fullWidth
+                      label={editing === id ? m(msg("Close")) : m(msg("Manage"))}
+                      onPress={() => setEditing(editing === id ? null : id)}
+                    />
+                  ) : null}
+                  {editing === id && board && canChange ? (
+                    <View layout={{ gap: 8 }}>
+                      <Editor
+                        member={member}
+                        busy={busy}
+                        save={async (changes) => {
+                          if (await save(member, changes)) setEditing(null);
+                        }}
+                      />
+                      <WorkEntry
+                        label={m(msg("Something to do"))}
+                        busy={busy}
+                        add
+                        send={(title) => save(member, { work: { _tag: "add", title } })}
+                      />
+                      {board.work
+                        .filter((item) => item.state !== "done" && item.state !== "dropped")
+                        .map((item) => (
+                          <View layout={{ gap: 8 }} key={item.id}>
+                            <Text
+                              numberOfLines={0}
+                              fontSize={16}
+                              fontWeight="semibold"
+                              color={theme.foreground}
+                            >
+                              {item.title}
+                            </Text>
+                            {item.note ? (
+                              <Text numberOfLines={0} fontSize={14} color={theme.muted}>
+                                {item.note}
+                              </Text>
+                            ) : null}
+                            <Button
+                              fullWidth
+                              disabled={busy}
+                              tone="danger"
+                              label={m(msg("Remove"))}
+                              onPress={() =>
+                                void save(member, { work: { _tag: "drop", id: item.id } })
+                              }
+                            />
+                          </View>
+                        ))}
+                      {canDesign && modelSelection ? (
                         <Button
                           fullWidth
                           disabled={busy}
-                          tone="danger"
-                          label={m(msg("Remove"))}
-                          onPress={() => void save(member, { work: { _tag: "drop", id: item.id } })}
+                          label={m(msg("Improve with AI"))}
+                          onPress={() =>
+                            void design(m(msg`Help me make ${{ name }} better at their job.`))
+                          }
                         />
-                      </View>
-                    ))}
-                  {canDesign && modelSelection ? (
-                    <Button
-                      fullWidth
-                      disabled={busy}
-                      label={m(msg("Improve with AI"))}
-                      onPress={() =>
-                        void design(m(msg`Help me make ${{ name }} better at their job.`))
-                      }
-                    />
-                  ) : null}
-                  {canPause ? (
-                    <Button
-                      fullWidth
-                      disabled={busy}
-                      label={member.paused ? m(msg("Resume")) : m(msg("Pause"))}
-                      onPress={() => void pause(member)}
-                    />
+                      ) : null}
+                      {canPause ? (
+                        <Button
+                          fullWidth
+                          disabled={busy}
+                          label={member.paused ? m(msg("Resume")) : m(msg("Pause"))}
+                          onPress={() => void pause(member)}
+                        />
+                      ) : null}
+                    </View>
                   ) : null}
                 </View>
-              ) : null}
+              </Section>
+              {reportsOpen ? reports.map((child) => renderBranch(child, name)) : null}
             </View>
-          </Section>
-        );
-      })}
+          );
+        };
+        return orgTree.map((node) => renderBranch(node));
+      })()}
       {canDesign ? (
         <Section title={m(msg("Hire an AI employee"))}>
           <View layout={{ padding: 16, gap: 10 }}>

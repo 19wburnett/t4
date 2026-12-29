@@ -152,6 +152,9 @@ const HireTool = Tool.make("t4_hire", {
       description:
         "Orchestrates teammates, pushes back on weak answers, and reviews high-stakes work.",
     }),
+    reportsTo: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).annotate({
+      description: "Name or id of the manager they work under.",
+    }),
     duties: Schema.optional(Schema.Array(EmployeeDuty).check(Schema.isMaxLength(12))),
     ...targets,
   }),
@@ -178,6 +181,9 @@ const EmployeeTool = Tool.make("t4_employee", {
     }),
     action: Schema.Literals(["pause", "resume", "change", "let_go"]),
     job: Schema.optional(TeamHireInput.fields.job).annotate({ description: "All of it." }),
+    reportsTo: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)).annotate({
+      description: "Name or id of the manager they work under, or null for top level.",
+    }),
     ...targets,
   }),
   success: Schema.Struct({ message: Schema.String }),

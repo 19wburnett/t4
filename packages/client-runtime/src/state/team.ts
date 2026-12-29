@@ -7,7 +7,7 @@ import type { createEnvironmentThreadShellAtoms } from "./threadShell.ts";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CompanyBrainCollectionId,
-  type CompanyBrainRecordId,
+  CompanyBrainRecordId,
   type CompanyBrainRecordSummary,
 } from "@t3tools/contracts/companyBrain";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
@@ -15,9 +15,13 @@ import type { EmployeeBoard, EmployeeKpi, EmployeeKpiStanding } from "@t3tools/c
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { reportedScheduledRunStatus, type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import {
+  buildEmployeeOrgTree,
+  type EmployeeOrgNode,
   type EmployeeProvider,
   employeeProviderOf,
+  employeeReportsTo,
   employeeRoleOf,
+  hasMatchingOrgDescendant,
   isEmployeeChatId,
   isEmployeeManager,
   isEmployeeWorkChatId,
@@ -43,6 +47,7 @@ import {
   resolveThreadRequest,
 } from "./threadStatus.ts";
 
+export { buildEmployeeOrgTree, hasMatchingOrgDescendant, type EmployeeOrgNode };
 export * from "./teamDashboard.ts";
 
 export const TEAM = CompanyBrainCollectionId.make(TEAM_COLLECTION);
@@ -202,22 +207,28 @@ export interface Employee {
   readonly paused: boolean;
   /** Runs the team. */
   readonly lead: boolean;
+  /** Record id of the manager they work under, or null if top level. */
+  readonly reportsTo: CompanyBrainRecordId | null;
 }
 
 export const employeeFromRecord = (
   company: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId },
   record: CompanyBrainRecordSummary,
-): Employee => ({
-  environmentId: company.environmentId,
-  projectId: company.projectId,
-  id: record.id,
-  name: record.title,
-  role: employeeRoleOf(record),
-  provider: employeeProviderOf(record.fields),
-  manager: isEmployeeManager(record.fields),
-  paused: pausedDuties(record.fields) !== null,
-  lead: isTeamLead(record.fields),
-});
+): Employee => {
+  const reportsTo = employeeReportsTo(record.fields);
+  return {
+    environmentId: company.environmentId,
+    projectId: company.projectId,
+    id: record.id,
+    name: record.title,
+    role: employeeRoleOf(record),
+    provider: employeeProviderOf(record.fields),
+    manager: isEmployeeManager(record.fields),
+    paused: pausedDuties(record.fields) !== null,
+    lead: isTeamLead(record.fields),
+    reportsTo: reportsTo === null ? null : CompanyBrainRecordId.make(reportsTo),
+  };
+};
 
 export interface TeamMember extends Employee {
   /** The chat that is theirs for good. Null until someone opens it the first time. */
@@ -394,6 +405,7 @@ export function teamOf(input: {
               manager: false,
               paused: false,
               lead: false,
+              reportsTo: null,
             },
           ];
     });

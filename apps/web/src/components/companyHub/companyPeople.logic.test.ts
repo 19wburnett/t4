@@ -64,6 +64,7 @@ const marketer: Employee = {
   manager: false,
   paused: false,
   lead: false,
+  reportsTo: null,
 };
 
 describe("everyoneSummaries", () => {

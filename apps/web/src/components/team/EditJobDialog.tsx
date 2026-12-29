@@ -1,4 +1,5 @@
 import type { TeamMember } from "@t3tools/client-runtime/state/team";
+import { CompanyBrainRecordId } from "@t3tools/contracts/companyBrain";
 import { T, useGT, Var } from "gt-react";
 import { useId, useState } from "react";
 
@@ -17,9 +18,13 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { reportTeamFailure } from "./reportTeamFailure";
+import { useTeam } from "./useTeam";
+
+const NO_MANAGER = "__none__";
 
 export function EditJobDialog(props: {
   readonly employee: TeamMember;
@@ -30,18 +35,25 @@ export function EditJobDialog(props: {
   const id = useId();
   const gt = useGT();
   const update = useAtomCommand(teamEnvironment.update, { reportFailure: false });
+  const teammates = useTeam([[{ environmentId, projectId }]]).filter(
+    (candidate) => candidate.id !== employeeId,
+  );
   const [opened] = useState({
     name: props.employee.name,
     role: props.employee.role,
     job: props.job,
     manager: props.employee.manager,
+    reportsTo: props.employee.reportsTo,
   });
   const [name, setName] = useState(opened.name);
   const [role, setRole] = useState(opened.role);
   const [job, setJob] = useState(opened.job);
   const [manager, setManager] = useState(opened.manager);
+  const [reportsTo, setReportsTo] = useState<CompanyBrainRecordId | null>(opened.reportsTo);
   const [saving, setSaving] = useState(false);
   const isComplete = name.trim() !== "" && role.trim() !== "" && job.trim() !== "";
+  const selectedManager =
+    reportsTo === null ? null : (teammates.find((candidate) => candidate.id === reportsTo) ?? null);
 
   const submit = async () => {
     if (!isComplete || saving) return;
@@ -56,6 +68,7 @@ export function EditJobDialog(props: {
         ...(role.trim() === opened.role ? {} : { role: role.trim() }),
         ...(job.trim() === opened.job ? {} : { job: job.trim() }),
         ...(manager === opened.manager ? {} : { manager }),
+        ...(reportsTo === opened.reportsTo ? {} : { reportsTo }),
       },
     });
     setSaving(false);
@@ -130,6 +143,38 @@ export function EditJobDialog(props: {
                 <T>It counts from their next message on. What they remember stays.</T>
               </p>
             </div>
+            {teammates.length > 0 ? (
+              <div className="flex flex-col gap-1.5">
+                <Label>
+                  <T>Reports to</T>
+                </Label>
+                <Select
+                  value={reportsTo ?? NO_MANAGER}
+                  onValueChange={(value) => {
+                    if (value === null || value === NO_MANAGER) setReportsTo(null);
+                    else setReportsTo(CompanyBrainRecordId.make(value));
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={gt`Reports to`}>
+                    <SelectValue>
+                      {selectedManager === null
+                        ? gt`Top level (none)`
+                        : `${selectedManager.name} · ${selectedManager.role}`}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectItem value={NO_MANAGER}>
+                      <T>Top level (none)</T>
+                    </SelectItem>
+                    {teammates.map((candidate) => (
+                      <SelectItem key={candidate.id} value={candidate.id}>
+                        {candidate.name} · {candidate.role}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            ) : null}
             <Label className="cursor-pointer">
               <Checkbox
                 checked={manager}

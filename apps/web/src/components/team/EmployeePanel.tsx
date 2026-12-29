@@ -36,7 +36,7 @@ import { PanelSection } from "./PanelSection";
 import { needsOwner, standingText } from "./teamText";
 import { reportTeamFailure } from "./reportTeamFailure";
 import { useDesign } from "./useDesign";
-import { useEmployeeOf, useTeam } from "./useTeam";
+import { useEmployeeOf, useOpenEmployee, useTeam } from "./useTeam";
 
 const OTHER_CHATS_SHOWN = 8;
 
@@ -68,7 +68,11 @@ function Profile(props: { readonly employee: TeamMember }) {
   const nowMinute = useNowMinute();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const canChange = useAtomValue(teamEnvironment.update.permissionAtom(environmentId));
-  const team = useTeam(employee.lead ? [[{ environmentId, projectId }]] : []);
+  const team = useTeam([[{ environmentId, projectId }]]);
+  const openEmployee = useOpenEmployee();
+  const managerMember =
+    employee.reportsTo === null ? null : (team.find(({ id }) => id === employee.reportsTo) ?? null);
+  const directReports = team.filter(({ reportsTo }) => reportsTo === employeeId);
   const setPaused = useAtomCommand(teamEnvironment.setPaused, { reportFailure: false });
   const letGo = useAtomCommand(teamEnvironment.letGo, { reportFailure: false });
   const { design, canDesign } = useDesign({ environmentId, projectId });
@@ -139,6 +143,20 @@ function Profile(props: { readonly employee: TeamMember }) {
             <p dir="auto" className="text-sm text-muted-foreground">
               {employee.role}
             </p>
+            {managerMember === null ? null : (
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Reports to{" "}
+                  <button
+                    type="button"
+                    className="cursor-pointer font-medium text-foreground underline-offset-2 hover:underline"
+                    onClick={() => void openEmployee(managerMember)}
+                  >
+                    <Var>{managerMember.name}</Var>
+                  </button>
+                </T>
+              </p>
+            )}
             {modelName === undefined ? null : (
               <p className="text-xs text-muted-foreground">
                 <T>
@@ -205,6 +223,24 @@ function Profile(props: { readonly employee: TeamMember }) {
           ) : null}
         </header>
         {chat === null ? null : <Today employee={employee} chat={chat} nowMinute={nowMinute} />}
+        {directReports.length > 0 ? (
+          <PanelSection title={<T>Direct reports</T>}>
+            <div className="flex flex-col gap-1">
+              {directReports.map((report) => (
+                <button
+                  key={report.id}
+                  type="button"
+                  onClick={() => void openEmployee(report)}
+                  className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  <EmployeeFace employeeId={report.id} dimmed={report.paused} className="size-6" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{report.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">{report.role}</span>
+                </button>
+              ))}
+            </div>
+          </PanelSection>
+        ) : null}
         <EmployeeNumbers employee={employee} canChange={canChange} />
         {employee.lead ? <TeamNumbers team={team.filter(({ id }) => id !== employeeId)} /> : null}
         <EmployeeWork employee={employee} canChange={canChange} />
