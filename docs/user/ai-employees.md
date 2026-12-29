@@ -165,7 +165,7 @@ in their chat: they bring that request up again, and you approve it right there.
 
 **Limits** in the side panel hold one employee back further, for example to only
 reading mail. The strictest rule counts, so a limit never allows more than
-Settings → Connectors does. Limits follow employees into chats they start. A
+Settings → Tools & connectors does. Limits follow employees into chats they start. A
 teammate who takes an assignment works under their own limits.
 
 ## Pause or let go

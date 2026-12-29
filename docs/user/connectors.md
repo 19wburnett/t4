@@ -1,9 +1,13 @@
 # Connectors
 
-Connect a service to T4 once and every agent on that machine can use it: Claude,
-Codex, and Antigravity. Add one in **Settings → Connectors**
-with the service's MCP server URL. Services publish these in their docs, for
-example `https://mcp.linear.app/mcp`.
+Open **Settings → Tools & connectors** on web or desktop. Choose a service
+under **Quick connect** or select **Add connector** and enter its MCP server
+URL, such as `https://mcp.linear.app/mcp`. Connected services appear at the
+top of the page. Expand a service to see the tools it provides.
+
+A saved connector is shared with agents on that machine. For servers configured
+directly in a project or agent, choose **MCP servers** on the same page.
+Those servers have separate sign-ins and permissions.
 
 - **Sign-in:** choose **Sign in with browser** for services that sign you in on
   their own page, such as Linear and Notion. T4 opens that page and saves the
@@ -55,7 +59,7 @@ decline, nothing happens and the agent is told not to try another way. You can
 answer Claude and Codex from any device. For other agents, T4 keeps the request
 in the chat and does it itself once you approve in a browser or the desktop app.
 
-Under each connector in **Settings → Connectors**, choose what agents can do:
+Under each connector in **Settings → Tools & connectors**, choose what agents can do:
 
 - **Read, and ask before changes** is the default. For Google it's **Read and
   draft, and ask before sending**.
@@ -84,7 +88,7 @@ conversation on that environment. The Muse worker picks up queued messages
 asynchronously. T4 shows its progress and opens Muse for approvals when the
 worker includes an approval link.
 
-To connect the worker, open **Settings → Connectors → Muse bridge** on web or
+To connect the worker, open **Settings → Tools & connectors → Muse bridge** on web or
 desktop. On mobile, the token controls are on **Settings → Muse**. Choose
 **Generate** and copy the token when it appears. **Regenerate** replaces the
 worker's token. **Revoke** removes its access.

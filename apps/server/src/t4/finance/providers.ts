@@ -1,7 +1,9 @@
+import { ConnectorId } from "@t3tools/contracts/connectors";
 import * as Schema from "effect/Schema";
 import { ProjectId, TrimmedNonEmptyString as Required } from "@t3tools/contracts/baseSchemas";
 
 const identifier = Required.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/));
+const stripeAccount = Required.check(Schema.isPattern(/^acct_[a-zA-Z0-9]+$/));
 export const Config = Schema.Struct({
   projectId: ProjectId,
   quickbooks: Schema.optionalKey(
@@ -13,7 +15,11 @@ export const Config = Schema.Struct({
     }),
   ),
   stripe: Schema.optionalKey(Required),
-  stripeMcpAccount: Schema.optionalKey(Required.check(Schema.isPattern(/^acct_[a-zA-Z0-9]+$/))),
+  stripeMcpAccount: Schema.optionalKey(stripeAccount),
+  stripeConnector: Schema.optionalKey(Schema.Struct({ id: ConnectorId, account: stripeAccount })),
+  mercuryConnector: Schema.optionalKey(
+    Schema.Struct({ id: ConnectorId, organization: identifier }),
+  ),
   mercuryMcpOrganization: Schema.optionalKey(identifier),
   mercury: Schema.optionalKey(Required),
   vercel: Schema.optionalKey(Schema.Struct({ teamId: identifier, token: Required })),

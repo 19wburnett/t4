@@ -1,7 +1,7 @@
 # MCP servers and skills
 
 T3 Code can add MCP servers to the agent sessions on an environment and hide skills from its
-agents. Add, edit and remove servers in **Settings → Tools**, or ask an agent to add one: it asks you
+agents. Add, edit and remove servers in **Settings → Tools & connectors**, or ask an agent to add one: it asks you
 for any key in a private card. Either way, a value marked **Secret** goes to T3 Code's secret store,
 never into settings.json. You can also edit the environment's `<t3-home>/userdata/settings.json`
 (`~/.t3/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
@@ -52,7 +52,7 @@ and the next settings save moves them to the secret store.
 
 Most servers that sign in with OAuth need nothing more: the first agent session that uses one shows
 a notice with a **Sign in** button. Some, such as Google's, only accept a client you registered with
-them yourself. In Settings → Tools, edit the server and fill in **OAuth client**, or give that
+them yourself. In Settings → Tools & connectors, edit the server and fill in **OAuth client**, or give that
 client's ID and secret under `oauth` in the file, the secret as a `${NAME}` variable or saved by an
 agent like any other key:
 
@@ -99,7 +99,7 @@ start it on demand. Claude also handles startup for T3 Code's servers if an admi
 your settings allow or deny specific servers, your project sets `env` in Claude settings, or launch
 flags change which servers or settings Claude loads.
 
-If a server must start right away, such as to watch files or open a port, edit it in Settings → Tools
+If a server must start right away, such as to watch files or open a port, edit it in Settings → Tools & connectors
 and turn on **Start with every session**. A server only one project uses has its
 own choice; select the project first.
 
@@ -122,7 +122,7 @@ can still use it.
 ## Per project
 
 Ask an agent to add a server for one project only, or to switch one off there. Select the project
-in **Settings → Tools** to see the servers it adds, edit or remove one, or sign in to or out of it. In the
+in **Settings → Tools & connectors** to see the servers it adds, edit or remove one, or sign in to or out of it. In the
 file, `projectSettingsOverrides`, keyed by project id, changes these for one project:
 
 ```json

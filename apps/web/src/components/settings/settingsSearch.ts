@@ -32,7 +32,6 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
-  | "/settings/tools"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -119,7 +118,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
-  "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
@@ -130,7 +128,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string | Msg
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/company": msg("Company"),
-  "/settings/connectors": msg("Connectors"),
+  "/settings/connectors": msg("Tools & connectors"),
   "/settings/archived": msg({
     context: "noun, settings page of archived threads",
   })`Archive`,
@@ -172,7 +170,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     heading: msg("Agents"),
     paths: [
       "/settings/providers",
-      "/settings/tools",
       "/settings/connectors",
       "/settings/threads",
       "/settings/browser",
@@ -1409,7 +1406,7 @@ const SETTINGS_ROWS = [
   {
     id: "mcp-servers",
     title: msg("MCP servers"),
-    to: "/settings/tools",
+    to: "/settings/connectors",
     scope: "environment",
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
@@ -1835,7 +1832,7 @@ const SETTINGS_ROWS = [
     to: "/settings/connectors",
     searchTerms: [
       msg(
-        "mcp server connector integration tools google gmail calendar drive docs contacts linear notion stripe vercel supabase atlassian jira confluence sentry posthog intercom github slack api key token",
+        "mercury mcp server connector integration tools google gmail calendar drive docs contacts linear notion stripe vercel supabase atlassian jira confluence sentry posthog intercom github slack api key token",
       ),
     ],
   },
@@ -2116,7 +2113,6 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
-  "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
   "/settings/about": null,
@@ -2124,6 +2120,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
 };
 
 const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
+  ["/settings/tools", "/settings/connectors"],
   ["/settings/integrations", "/settings/browser"],
   ["/settings/storage", "/settings/maintenance"],
   ["/settings/beta", "/settings/labs"],

@@ -1,4 +1,5 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ConnectorId } from "@t3tools/contracts/connectors";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
@@ -8,6 +9,8 @@ import {
   type ConnectorClient,
   type UpstreamCallResult,
 } from "../../connectors/connectorClient.ts";
+import { Connectors } from "../../connectors/Connectors.ts";
+import { ConnectorGuard } from "../connectors/ConnectorGuard.ts";
 import { McpClientOAuth } from "../../mcp/McpClientOAuth.ts";
 import { gatewayCandidate } from "../../mcp/mcpGatewayPolicy.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -98,12 +101,61 @@ export async function readMercury(client: ConnectorClient, organization: string,
   });
 }
 
+const savedClient = Effect.fn("FinanceSync.savedClient")(function* (
+  projectId: ProjectId,
+  name: keyof typeof urls,
+  connectorId: ConnectorId,
+) {
+  const connectors = yield* Connectors;
+  const guard = yield* ConnectorGuard;
+  const saved = (yield* connectors.list).find((connector) => connector.id === connectorId);
+  if (
+    !saved ||
+    saved.source._tag !== "mcp" ||
+    saved.source.auth._tag !== "oauth" ||
+    saved.source.url.replace(/\/+$/, "") !== urls[name]
+  )
+    return yield* Effect.fail("Company connector unavailable");
+  const run = Effect.runPromiseWith(yield* Effect.context<never>());
+  const client: ConnectorClient = {
+    listTools: () =>
+      run(
+        Effect.forEach(
+          saved.tools.filter(
+            (tool) =>
+              tool.name === "listTransactions" || tool.name === "list_available_accounts_or_orgs",
+          ),
+          (tool) => connectors.describeTool(connectorId, tool.name),
+        ),
+      ),
+    callTool: (tool, args) =>
+      run(
+        Effect.gen(function* () {
+          const review = yield* guard.review({ connectorId, projectId, tool, arguments: args });
+          if (review._tag !== "allowed") return yield* Effect.fail("Company read denied");
+          return yield* connectors.callTool(connectorId, tool, args);
+        }),
+      ),
+    close: async () => {},
+  };
+  return client;
+});
+
 export const readMcp = Effect.fn("FinanceSync.readMcp")(function* (
   projectId: ProjectId,
   name: keyof typeof urls,
   account: string,
   period: Period,
+  connectorId: ConnectorId | undefined,
 ) {
+  const read = name === "stripe" ? readStripe : readMercury;
+  if (connectorId) {
+    const client = yield* savedClient(projectId, name, connectorId);
+    return yield* Effect.tryPromise({
+      try: async () => await read(client, account, period),
+      catch: () => "Billing request failed",
+    });
+  }
   const settings = yield* ServerSettingsService;
   const oauth = yield* McpClientOAuth;
   const current = yield* settings.getSettings;
@@ -124,7 +176,7 @@ export const readMcp = Effect.fn("FinanceSync.readMcp")(function* (
         headers: { Authorization: "Bearer " + token },
       });
       try {
-        return await (name === "stripe" ? readStripe : readMercury)(client, account, period);
+        return await read(client, account, period);
       } finally {
         await client.close();
       }

@@ -77,7 +77,6 @@ export const layerServices = CompanyChannels.layer.pipe(
   Layer.provide(MailTransport.layer),
   Layer.provideMerge(
     Layer.mergeAll(
-      FinanceSync.layer,
       ArtifactShares.layer.pipe(Layer.provideMerge(ArtifactStore.layer)),
       WorkRounds.layer.pipe(
         Layer.provideMerge(Team.layer),
@@ -91,6 +90,7 @@ export const layerServices = CompanyChannels.layer.pipe(
         DutyAlerts.layer,
         Email.layer,
         MailWatch.layer.pipe(Layer.provide(ConnectorGuard.layer)),
+        FinanceSync.layer.pipe(Layer.provide(ConnectorGuard.layer)),
       ).pipe(
         Layer.provide(TeamWork.layer),
         Layer.provideMerge(Layer.mergeAll(Connectors.layer, layerPolicy, layerNotices)),

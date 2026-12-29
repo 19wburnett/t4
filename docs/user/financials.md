@@ -8,20 +8,31 @@ stay out of the shared records.
 
 ## Use Stripe and Mercury through MCP
 
-QuickBooks is optional. Select the company project on the host where it runs.
-Under **Settings → Tools → This project's servers**, sign in to the official
-[Stripe](https://docs.stripe.com/mcp) and [Mercury](https://docs.mercury.com/docs/connecting-mercury-mcp)
-servers. Use read access for the company's live accounts. The server names
-must be `stripe` and `mercury`, with URLs `https://mcp.stripe.com` and
-`https://mcp.mercury.com/mcp` respectively.
+QuickBooks is optional. On the company host, open **Settings → Tools & connectors**
+on web or desktop. Under **Quick connect**, sign in to [Stripe](https://docs.stripe.com/mcp)
+and [Mercury](https://docs.mercury.com/docs/connecting-mercury-mcp) with read
+access to the company's live accounts. Reuse existing sign-ins if available.
 
-In the server configuration below, replace the `stripe` and `mercury`
-entries with `"stripeMcpAccount": "acct_..."` and
-`"mercuryMcpOrganization": "your-organization-id"`. Use the Stripe
-account ID and the Mercury organization ID, not a bank account number.
-The sync checks these identities before reading transactions. A different
-account, expired session or missing reporting permissions will mark that
-source unavailable. Sign in again under **Tools** if a session expires.
+For saved connections, replace the `stripe` and `mercury` entries in the server
+configuration below with the following fields. Use each saved connector's ID,
+the live Stripe account ID and the Mercury organization ID.
+
+```json
+{
+  "stripeConnector": { "id": "stripe-xxxx", "account": "acct_..." },
+  "mercuryConnector": { "id": "mercury-xxxx", "organization": "your-organization-id" }
+}
+```
+
+If you signed in under **MCP servers → This project's servers**, use
+`"stripeMcpAccount": "acct_..."` and `"mercuryMcpOrganization": "your-organization-id"`
+instead. Name these project servers `stripe` and `mercury` and use
+`https://mcp.stripe.com` and `https://mcp.mercury.com/mcp` respectively.
+
+Use only one connection per provider. Sync checks the account before reading
+transactions. If the session expires, reconnect the same service under
+**Tools & connectors**. A different account or missing read permission will
+mark that source unavailable.
 
 Stripe sales and Mercury cash flows appear separately. For company profit
 and margin without QuickBooks, enter the month's revenue and costs manually.

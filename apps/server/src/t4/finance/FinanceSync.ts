@@ -64,7 +64,15 @@ const make = Effect.gen(function* () {
     let expected = saved;
     const config = yield* decode(saved);
     const { projectId, quickbooks, stripe, mercury, aws, googleCloud, supabase } = config;
-    if ((stripe && config.stripeMcpAccount) || (mercury && config.mercuryMcpOrganization))
+    const stripeAccount = config.stripeConnector?.account ?? config.stripeMcpAccount;
+    const mercuryOrganization =
+      config.mercuryConnector?.organization ?? config.mercuryMcpOrganization;
+    if (
+      (stripe && stripeAccount) ||
+      (mercury && mercuryOrganization) ||
+      (config.stripeConnector && config.stripeMcpAccount) ||
+      (config.mercuryConnector && config.mercuryMcpOrganization)
+    )
       return yield* Effect.fail("Conflicting financial sources");
     if (config.vercel && config.vercelProject)
       return yield* Effect.fail("Conflicting Vercel scopes");
@@ -121,12 +129,15 @@ const make = Effect.gen(function* () {
             ? call(() => Providers.quickbooks(request, period, quickbooks.realmId, token.value))
             : Effect.fail("Authorization failed"),
         );
-      if (config.stripeMcpAccount)
-        yield* collect("Stripe", readMcp(projectId, "stripe", config.stripeMcpAccount, period));
-      if (config.mercuryMcpOrganization)
+      if (stripeAccount)
+        yield* collect(
+          "Stripe",
+          readMcp(projectId, "stripe", stripeAccount, period, config.stripeConnector?.id),
+        );
+      if (mercuryOrganization)
         yield* collect(
           "Mercury",
-          readMcp(projectId, "mercury", config.mercuryMcpOrganization, period),
+          readMcp(projectId, "mercury", mercuryOrganization, period, config.mercuryConnector?.id),
         );
       if (stripe)
         yield* collect(

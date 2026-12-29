@@ -1,4 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ToolsSettingsPanel } from "../components/settings/ToolsSettingsPanel";
 
-export const Route = createFileRoute("/_chat/settings/tools")({ component: ToolsSettingsPanel });
+// The settings route redirects old links to the MCP section on the combined page.
+export const Route = createFileRoute("/_chat/settings/tools")({});
