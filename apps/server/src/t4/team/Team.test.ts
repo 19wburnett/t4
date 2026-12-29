@@ -797,15 +797,16 @@ describe("EmployeeBriefing", () => {
             hosted: false,
           });
         const asManager = yield* talk(1);
-        expect(asManager).toContain("Exhaust what you can check");
+        expect(asManager).toContain("Default to solving everything you can without the owner");
         expect(asManager).toContain("Your working state (company/state/bea.md):");
         expect(asManager).toContain("How you manage your team:");
         expect(asManager).toContain("Push back like a skeptical manager");
+        expect(asManager).toContain("Multi-agent escalation gate");
         expect(asManager).toContain("t3_thread_send");
 
         yield* team.update({ projectId: company, employeeId, manager: false });
         const asWorker = yield* talk(2);
-        expect(asWorker).toContain("Exhaust what you can check");
+        expect(asWorker).toContain("Default to solving everything you can without the owner");
         expect(asWorker).not.toContain("How you manage your team:");
       }),
     ),

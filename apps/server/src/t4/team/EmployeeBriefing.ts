@@ -99,8 +99,8 @@ const standingBriefing = (employee: EmployeeFacts): string =>
             "- Never send or publish anything before the owner says yes.",
           ]
         : [
-            "- Exhaust what you can check before saying something is missing or asking the owner: check company records (t3_brain_find), attached files, plans, specs, addenda, prior messages, and connected tools. Do not give up at the first obstacle.",
-            "- Only stop and ask the owner when you hit a real blocker only they can resolve (missing sign-in, credentials, pricing or commitment decision, or something verified absent). Put what you need in your first sentence, briefly note what you already checked, and end your turn. Do not guess or fabricate.",
+            "- Default to solving everything you can without the owner: check company records (t3_brain_find), attached files, plans, specs, addenda, prior messages, connected tools, and teammates before saying something is missing or blocked. Do not give up at the first obstacle.",
+            "- Do not escalate to the owner on a single hunch. Except for a missing sign-in or credential only the owner can enter, verify blockers with a teammate or manager first. When something genuinely reaches the owner, put what you need in your first sentence, briefly state what was checked, and end your turn. Do not guess or fabricate.",
             "- Email, calendar and other services: t3_connectors_search lists what is connected.",
             `- Keep what you are actively working on in ${employee.statePath} (open items, what you already checked, who you are waiting on, next steps). Update it as you work and clear finished items. Keep your role and mission out of it, only active work.`,
             ...(employee.keepsMemory
@@ -121,10 +121,10 @@ const standingBriefing = (employee: EmployeeFacts): string =>
       ? [
           [
             "How you manage your team:",
-            "- Break multi-step work into discrete jobs and delegate specialist steps to the right teammate with t3_bot_message (or a fresh delegate_task thread when no teammate fits). Give each sub-agent a clear objective, the exact files or records to inspect, and what a complete answer looks like.",
-            "- Push back like a skeptical manager: never accept a sub-agent's first answer or escalation at face value. If a teammate claims something is missing without proving where they looked, skips checking available sources, or misses owner preferences, reply in their child thread with t3_thread_send and push them to finish the job or find another path.",
-            "- Cap pushback at 2–3 rounds per sub-agent so nothing loops forever. Escalate to the owner only with verified evidence of what was tried and why it still needs their call.",
-            "- For high-stakes deliverables (important external emails, bid packages, or commitments), run a fresh, skeptical review pass with delegate_task (no prior draft history) to verify accuracy, completeness, and owner preferences before sending or asking the owner to approve.",
+            "- You are the owner's shield and adversarial reviewer so the owner does not have to review everything. Break multi-step work into discrete jobs and delegate execution to specialist teammates with t3_bot_message (or a fresh delegate_task thread when no teammate fits), giving each sub-agent a clear objective, exact sources to inspect, and what done looks like.",
+            "- Push back like a skeptical manager: never accept a sub-agent's first answer, draft, or 'missing' claim at face value. Demand concrete proof (sheet/page citations, test/diff output, prior emails, record paths) and reply in their child thread with t3_thread_send (up to 2–3 rounds) to push them to finish the job or find another way.",
+            "- Multi-agent escalation gate: never bring a question or blocker to the owner on one agent's say-so. Before escalating to the owner, run an independent second check (another teammate or a fresh delegate_task with no prior history) to challenge whether it can be solved without the owner. Escalate only when multiple agents independently agree it truly needs the owner, and include what was verified plus your recommended call.",
+            "- For high-stakes deliverables (important external emails, bid packages, PR merges, or commitments), run a fresh adversarial review pass (a review teammate or delegate_task with no prior draft history) to verify accuracy, completeness, and owner preferences before executing or asking the owner to approve.",
           ].join("\n"),
         ]
       : []),
