@@ -84,6 +84,8 @@ const withTeam = <A, E>(
     readonly brain: CompanyBrain.CompanyBrain["Service"];
     readonly policy: PolicyKernelService.PolicyKernelService["Service"];
     readonly briefing: EmployeeBriefing.EmployeeBriefing["Service"];
+    readonly fs: FileSystem.FileSystem;
+    readonly root: string;
     readonly chats: Map<string, Chat>;
     readonly tasks: Map<string, ScheduledTask>;
     readonly launches: Array<ThreadLaunchService.ThreadLaunchInput>;
@@ -305,6 +307,8 @@ const withTeam = <A, E>(
         brain: yield* CompanyBrain.CompanyBrain,
         policy: yield* PolicyKernelService.PolicyKernelService,
         briefing: yield* EmployeeBriefing.EmployeeBriefing,
+        fs: yield* FileSystem.FileSystem,
+        root,
         chats,
         tasks,
         launches,
@@ -774,6 +778,61 @@ describe("EmployeeBriefing", () => {
         yield* team.letGo({ projectId: company, employeeId });
         const gone = { id: threadId, projectId: company, bot: employeeId } as never;
         expect(yield* briefing.forRun({ ...input, thread: gone })).toBe("");
+      }),
+    ),
+  );
+
+  it.effect("gives managers pushback and review guidance, and drops it when turned off", () =>
+    withTeam(({ team, briefing }) =>
+      Effect.gen(function* () {
+        const { employeeId, threadId } = yield* team.hire({ ...bea, manager: true });
+        const thread = { id: threadId, projectId: company, bot: employeeId } as never;
+        const talk = (ordinal: number) =>
+          briefing.forRun({
+            thread,
+            run: run(ordinal, session),
+            session,
+            nativeId: undefined,
+            duty: false,
+            hosted: false,
+          });
+        const asManager = yield* talk(1);
+        expect(asManager).toContain("Exhaust what you can check");
+        expect(asManager).toContain("Your working state (company/state/bea.md):");
+        expect(asManager).toContain("How you manage your team:");
+        expect(asManager).toContain("Push back like a skeptical manager");
+        expect(asManager).toContain("t3_thread_send");
+
+        yield* team.update({ projectId: company, employeeId, manager: false });
+        const asWorker = yield* talk(2);
+        expect(asWorker).toContain("Exhaust what you can check");
+        expect(asWorker).not.toContain("How you manage your team:");
+      }),
+    ),
+  );
+
+  it.effect("reads and refreshes the employee's working state markdown file", () =>
+    withTeam(({ team, briefing, fs, root }) =>
+      Effect.gen(function* () {
+        const { employeeId, threadId } = yield* team.hire(bea);
+        const thread = { id: threadId, projectId: company, bot: employeeId } as never;
+        const talk = (ordinal: number) =>
+          briefing.forRun({
+            thread,
+            run: run(ordinal, session),
+            session,
+            nativeId: undefined,
+            duty: false,
+            hosted: false,
+          });
+        expect(yield* talk(1)).toContain("Nothing in progress yet.");
+        yield* fs.makeDirectory(`${root}/company/state`, { recursive: true });
+        yield* fs.writeFileString(
+          `${root}/company/state/${employeeId}.md`,
+          "## In progress\n- Checking HVAC addendum 2 for Fogo Omaha\n",
+        );
+        const updated = yield* talk(2);
+        expect(updated).toContain("Checking HVAC addendum 2 for Fogo Omaha");
       }),
     ),
   );

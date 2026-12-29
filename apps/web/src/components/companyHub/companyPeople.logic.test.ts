@@ -61,6 +61,7 @@ const marketer: Employee = {
   name: "Marketer",
   role: "Marketer",
   provider: null,
+  manager: false,
   paused: false,
 };
 

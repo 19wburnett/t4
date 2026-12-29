@@ -32,6 +32,8 @@ export const TeamHireInput = Schema.Struct({
   modelSelection: ModelSelection,
   /** Gives them the company's linked codebase next to the company folder. */
   worksOnCode: Schema.optionalKey(Schema.Boolean),
+  /** Orchestrates specialist teammates, pushes back on weak answers, and reviews high-stakes work. */
+  manager: Schema.optionalKey(Schema.Boolean),
   duties: Schema.Array(EmployeeDuty).check(Schema.isMaxLength(12)),
 });
 export type TeamHireInput = typeof TeamHireInput.Type;
@@ -65,6 +67,7 @@ export const TeamUpdateInput = Schema.Struct({
   name: Schema.optionalKey(EmployeeName),
   role: Schema.optionalKey(EmployeeRole),
   job: Schema.optionalKey(EmployeeJob),
+  manager: Schema.optionalKey(Schema.Boolean),
   /** Lines to add to their memory. */
   remember: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   /** Lines to take out of it, word for word. */

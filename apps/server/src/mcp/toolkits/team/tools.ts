@@ -64,6 +64,10 @@ const HireTool = Tool.make("t4_hire", {
       description: "With providerInstanceId. Default: yours.",
     }),
     worksOnCode: Schema.optional(Schema.Boolean),
+    manager: Schema.optional(Schema.Boolean).annotate({
+      description:
+        "Orchestrates teammates, pushes back on weak answers, and reviews high-stakes work.",
+    }),
     duties: Schema.optional(Schema.Array(EmployeeDuty).check(Schema.isMaxLength(12))),
   }),
   success: Schema.Struct({

@@ -54,7 +54,7 @@ function messageTitle(message: string): string {
 
 function teammateTask(from: string | null, message: string): string {
   const sender = from === null ? "A teammate" : `Your teammate ${from}`;
-  return `${sender} asks:\n\n${message}\n\nWhen you finish, your final message goes back to them, so make it the answer.`;
+  return `${sender} asks:\n\n${message}\n\nWhen you finish, your final message goes back to them, so make it the answer. Cite the concrete sources you checked (files, sheet or page numbers, emails, records); if something seems missing, show every place you looked before saying so.`;
 }
 
 /**

@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { teamEnvironment } from "~/state/team";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -33,10 +34,12 @@ export function EditJobDialog(props: {
     name: props.employee.name,
     role: props.employee.role,
     job: props.job,
+    manager: props.employee.manager,
   });
   const [name, setName] = useState(opened.name);
   const [role, setRole] = useState(opened.role);
   const [job, setJob] = useState(opened.job);
+  const [manager, setManager] = useState(opened.manager);
   const [saving, setSaving] = useState(false);
   const isComplete = name.trim() !== "" && role.trim() !== "" && job.trim() !== "";
 
@@ -52,6 +55,7 @@ export function EditJobDialog(props: {
         ...(name.trim() === opened.name ? {} : { name: name.trim() }),
         ...(role.trim() === opened.role ? {} : { role: role.trim() }),
         ...(job.trim() === opened.job ? {} : { job: job.trim() }),
+        ...(manager === opened.manager ? {} : { manager }),
       },
     });
     setSaving(false);
@@ -126,6 +130,13 @@ export function EditJobDialog(props: {
                 <T>It counts from their next message on. What they remember stays.</T>
               </p>
             </div>
+            <Label className="cursor-pointer">
+              <Checkbox
+                checked={manager}
+                onCheckedChange={(checked) => setManager(checked === true)}
+              />
+              <T>Manages teammates (orchestrates and reviews their work)</T>
+            </Label>
           </DialogPanel>
           <DialogFooter>
             <DialogClose render={<Button type="button" size="sm" variant="outline" />}>

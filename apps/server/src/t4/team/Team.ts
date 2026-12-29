@@ -32,6 +32,7 @@ import {
   changeMemory,
   employeeChatId,
   employeePolicyPlace,
+  MANAGER_FIELD,
   PAUSED_FIELD,
   pausedDuties,
   readEmployeeFile,
@@ -331,6 +332,7 @@ const make = Effect.gen(function* () {
           role: input.role,
           provider: input.modelSelection.instanceId,
           model: input.modelSelection.model,
+          ...(input.manager === true ? { [MANAGER_FIELD]: true } : {}),
         },
         body: writeEmployeeFile("", { job: input.job }),
       })
@@ -417,13 +419,19 @@ const make = Effect.gen(function* () {
         if (changed._tag === "refused") {
           return yield* failure("invalid_input", changed.reason);
         }
+        const set: Record<string, string | boolean> = {
+          ...(input.role === undefined ? {} : { role: input.role }),
+          ...(input.manager === true ? { [MANAGER_FIELD]: true } : {}),
+        };
+        const unset = input.manager === false ? [MANAGER_FIELD] : [];
         return yield* brain
           .saveRecord({
             projectId,
             collection: TEAM,
             recordId: input.employeeId,
             ...(input.name === undefined ? {} : { title: input.name }),
-            ...(input.role === undefined ? {} : { set: { role: input.role } }),
+            ...(Object.keys(set).length === 0 ? {} : { set }),
+            ...(unset.length === 0 ? {} : { unset }),
             body: writeEmployeeFile(employee.body, {
               memory: changed.memory,
               ...(input.job === undefined ? {} : { job: input.job }),

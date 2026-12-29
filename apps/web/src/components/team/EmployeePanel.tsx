@@ -19,6 +19,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { teamEnvironment } from "~/state/team";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
@@ -112,9 +113,16 @@ function Profile(props: { readonly employee: TeamMember }) {
         <header className="flex items-start gap-3">
           <EmployeeFace employeeId={employeeId} dimmed={paused} className="size-11" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h2 dir="auto" className="truncate text-base font-semibold">
-              {name}
-            </h2>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h2 dir="auto" className="truncate text-base font-semibold">
+                {name}
+              </h2>
+              {employee.manager ? (
+                <Badge size="sm" variant="secondary">
+                  <T>Manager</T>
+                </Badge>
+              ) : null}
+            </div>
             <p dir="auto" className="text-sm text-muted-foreground">
               {employee.role}
             </p>

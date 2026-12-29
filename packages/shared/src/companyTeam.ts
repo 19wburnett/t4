@@ -1,6 +1,9 @@
 /** Each AI employee (bot) is a record in this brain collection, `company/agents/`. */
 export const TEAM_COLLECTION = "agents";
 
+/** Each employee's working state markdown file: active items only, never their role or mission. */
+export const employeeStatePath = (employeeId: string): string => `company/state/${employeeId}.md`;
+
 const CHAT_ID_PREFIX = "employee:";
 
 /**
@@ -26,6 +29,8 @@ const NAMED_PROVIDERS = {
   grok: { label: "Grok Bot", instanceId: "grokBot" },
   claude: { label: "Claude", driverKind: "claudeAgent" },
   codex: { label: "Codex", driverKind: "codex" },
+  antigravity: { label: "Antigravity", driverKind: "antigravity" },
+  neon: { label: "Gemini Neon", driverKind: "antigravity", model: "gemini-4-neon" },
 } as const;
 
 export interface EmployeeProvider {
@@ -73,6 +78,12 @@ export function findEmployee<T extends { readonly id: string; readonly title: st
     records.find(({ id, title }) => id.toLowerCase() === name || title.toLowerCase() === name)
   );
 }
+
+/** In a record when this employee orchestrates and reviews teammates' work. */
+export const MANAGER_FIELD = "manager";
+
+export const isEmployeeManager = (fields: Readonly<Record<string, unknown>>): boolean =>
+  fields[MANAGER_FIELD] === true;
 
 /** In a record while its employee is paused: the ids of the duties to start again afterwards. */
 export const PAUSED_FIELD = "paused";

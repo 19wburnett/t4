@@ -12,6 +12,7 @@ import {
   employeeProviderOf,
   employeeRoleOf,
   isEmployeeChatId,
+  isEmployeeManager,
   pausedDuties,
   TEAM_COLLECTION,
 } from "@t3tools/shared/companyTeam";
@@ -145,6 +146,7 @@ export interface Employee {
   readonly role: string;
   /** What their record names. Once they have a chat, that chat's model is the one they use. */
   readonly provider: EmployeeProvider | null;
+  readonly manager: boolean;
   readonly paused: boolean;
 }
 
@@ -158,6 +160,7 @@ export const employeeFromRecord = (
   name: record.title,
   role: employeeRoleOf(record),
   provider: employeeProviderOf(record.fields),
+  manager: isEmployeeManager(record.fields),
   paused: pausedDuties(record.fields) !== null,
 });
 
@@ -312,6 +315,7 @@ export function teamOf(input: {
               name: chat.title,
               role: "",
               provider: null,
+              manager: false,
               paused: false,
             },
           ];

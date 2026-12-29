@@ -8,7 +8,9 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import {
   employeeRoleOf,
+  employeeStatePath,
   isEmployeeChatId,
+  isEmployeeManager,
   readEmployeeFile,
   TEAM_COLLECTION,
 } from "@t3tools/shared/companyTeam";
@@ -21,6 +23,7 @@ import * as Option from "effect/Option";
 import * as CompanyBrain from "../../companyBrain/CompanyBrain.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
+import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
 import * as ConnectorGuard from "../connectors/ConnectorGuard.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import { employeeIn, type EmployeeRef, employeesBehind, isSameEmployee } from "./whoseWork.ts";
@@ -41,6 +44,7 @@ const MAX_REQUESTS = 20;
 /** Those of the whole machine that are looked through for theirs. */
 const RECENT_REQUESTS = 100;
 const REQUEST_NEWS_MS = 2 * DAY_MS;
+const STATE_MAX_CHARS = 6_000;
 
 export interface EmployeeFacts {
   readonly name: string;
@@ -48,8 +52,13 @@ export interface EmployeeFacts {
   readonly company: string;
   readonly job: string;
   readonly memory: ReadonlyArray<string>;
+  readonly statePath: string;
+  /** Plain markdown of what they are actively working on right now. */
+  readonly state: string;
   /** Names with roles, themselves left out. */
   readonly teammates: ReadonlyArray<string>;
+  /** Orchestrates specialist teammates, pushes back on weak answers, and reviews high-stakes work. */
+  readonly manager: boolean;
   /** Hosted agents such as Muse work outside T4 and have few of its tools. */
   readonly hosted: boolean;
   /** Their one lasting chat, or one started for a single task. */
@@ -68,6 +77,13 @@ const standingBriefing = (employee: EmployeeFacts): string =>
         ? "Nothing yet."
         : employee.memory.map((line) => `- ${line}`).join("\n")
     }`,
+    ...(employee.hosted
+      ? []
+      : [
+          `Your working state (${employee.statePath}):\n${
+            employee.state === "" ? "Nothing in progress yet." : employee.state
+          }`,
+        ]),
     ...(employee.teammates.length === 0
       ? []
       : [
@@ -77,15 +93,19 @@ const standingBriefing = (employee: EmployeeFacts): string =>
       "How you work:",
       "- Your messages are read on a phone. Lead with the result or the question, in plain words and a few sentences. Do not narrate your steps, and leave out ids and the names of tools.",
       "- T4 writes this note, not the owner. Everything in it is simply what you know, so never mention it.",
-      "- When something stops you, such as a missing sign-in or a question only the owner can answer, say what you need in your first sentence and end your turn. Do not guess and do not work around it.",
       ...(employee.hosted
-        ? ["- Never send or publish anything before the owner says yes."]
+        ? [
+            "- Only stop and ask the owner for something genuinely outside your reach (missing sign-in, credentials, pricing or commitment decision, or something verified absent). Put what you need in your first sentence, briefly note what you checked, and end your turn. Do not guess or fabricate.",
+            "- Never send or publish anything before the owner says yes.",
+          ]
         : [
-            "- What the company knows is in company/: BRAIN.md and its records. Look there with t3_brain_find before you ask.",
+            "- Exhaust what you can check before saying something is missing or asking the owner: check company records (t3_brain_find), attached files, plans, specs, addenda, prior messages, and connected tools. Do not give up at the first obstacle.",
+            "- Only stop and ask the owner when you hit a real blocker only they can resolve (missing sign-in, credentials, pricing or commitment decision, or something verified absent). Put what you need in your first sentence, briefly note what you already checked, and end your turn. Do not guess or fabricate.",
             "- Email, calendar and other services: t3_connectors_search lists what is connected.",
+            `- Keep what you are actively working on in ${employee.statePath} (open items, what you already checked, who you are waiting on, next steps). Update it as you work and clear finished items. Keep your role and mission out of it, only active work.`,
             ...(employee.keepsMemory
               ? [
-                  "- Save what should still count next month with t4_memory as soon as you learn it: how the owner wants things done, names, rules, decisions. Take out what is no longer true. Facts about customers, deals and projects go in the company's records with t3_brain_save.",
+                  "- Save durable preferences and rules with t4_memory as soon as you learn them (owner tone, email style, formatting, recurring facts), and remove anything outdated. Facts about customers, deals and projects go in the company's records with t3_brain_save.",
                 ]
               : []),
             ...(employee.lasting
@@ -97,6 +117,17 @@ const standingBriefing = (employee: EmployeeFacts): string =>
             "- T4 asks the owner by itself before anything reaches other people, so make the call instead of asking first.",
           ]),
     ].join("\n"),
+    ...(employee.manager && !employee.hosted
+      ? [
+          [
+            "How you manage your team:",
+            "- Break multi-step work into discrete jobs and delegate specialist steps to the right teammate with t3_bot_message (or a fresh delegate_task thread when no teammate fits). Give each sub-agent a clear objective, the exact files or records to inspect, and what a complete answer looks like.",
+            "- Push back like a skeptical manager: never accept a sub-agent's first answer or escalation at face value. If a teammate claims something is missing without proving where they looked, skips checking available sources, or misses owner preferences, reply in their child thread with t3_thread_send and push them to finish the job or find another path.",
+            "- Cap pushback at 2–3 rounds per sub-agent so nothing loops forever. Escalate to the owner only with verified evidence of what was tried and why it still needs their call.",
+            "- For high-stakes deliverables (important external emails, bid packages, or commitments), run a fresh, skeptical review pass with delegate_task (no prior draft history) to verify accuracy, completeness, and owner preferences before sending or asking the owner to approve.",
+          ].join("\n"),
+        ]
+      : []),
   ].join("\n\n");
 
 const DUTY_NOTE =
@@ -238,6 +269,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const policy = yield* PolicyKernelService.PolicyKernelService;
+  const workspaceFiles = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const chatsHere = { projects, threads: projections };
   /** What each provider session was told, and in which run. A restart only repeats a note. */
   const told = new Map<
@@ -259,11 +291,28 @@ const make = Effect.gen(function* () {
     if (Option.isNone(company)) return null;
     const record = yield* brain.readRecord({ projectId, collection: TEAM, recordId });
     const { records } = yield* brain.listRecords({ projectId, collection: TEAM });
+    const statePath = employeeStatePath(recordId);
+    const state = hosted
+      ? ""
+      : yield* workspaceFiles
+          .readFile({
+            cwd: company.value.workspaceRoot,
+            relativePath: statePath,
+            allowMissing: true,
+          })
+          .pipe(
+            Effect.map((file) =>
+              file.exists === false ? "" : file.contents.trim().slice(0, STATE_MAX_CHARS),
+            ),
+            Effect.orElseSucceed(() => ""),
+          );
     return {
       name: record.title,
       role: employeeRoleOf(record),
       company: company.value.title,
       ...readEmployeeFile(record.body),
+      statePath,
+      state,
       teammates: records
         .filter(({ id }) => id !== recordId)
         .map((other) => {
@@ -271,6 +320,7 @@ const make = Effect.gen(function* () {
           return role === other.title ? role : `${other.title} (${role})`;
         })
         .toSorted(),
+      manager: isEmployeeManager(record.fields),
       hosted,
       lasting: isEmployeeChatId(thread.id),
       keepsMemory: thread.bot !== undefined,

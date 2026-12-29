@@ -5,6 +5,7 @@ import {
   employeeChatId,
   employeeProviderOf,
   isEmployeeChatId,
+  isEmployeeManager,
   MEMORY_MAX_CHARS,
   readEmployeeFile,
   writeEmployeeFile,
@@ -95,12 +96,29 @@ describe("employeeProviderOf", () => {
       model: "opus",
     });
     expect(employeeProviderOf({ provider: "antigravity" })).toMatchObject({
-      instanceId: "antigravity",
+      driverKind: "antigravity",
+    });
+    expect(employeeProviderOf({ provider: "neon" })).toMatchObject({
+      driverKind: "antigravity",
+      model: "gemini-4-neon",
+    });
+    expect(employeeProviderOf({ provider: "neon", model: "gemini-4-carbon" })).toMatchObject({
+      driverKind: "antigravity",
+      model: "gemini-4-carbon",
     });
     expect(employeeProviderOf({ provider: "constructor" })).toMatchObject({
       instanceId: "constructor",
     });
     expect(employeeProviderOf({})).toBeNull();
+  });
+});
+
+describe("isEmployeeManager", () => {
+  it("is true only when the manager flag is explicitly enabled", () => {
+    expect(isEmployeeManager({ manager: true })).toBe(true);
+    expect(isEmployeeManager({ manager: false })).toBe(false);
+    expect(isEmployeeManager({ manager: "true" })).toBe(false);
+    expect(isEmployeeManager({})).toBe(false);
   });
 });
 

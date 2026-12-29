@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { findProviderModel, isProviderRunnable } from "@t3tools/shared/listedModels";
+import { normalizeSelectionOptions } from "@t3tools/shared/model";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowLeftIcon } from "lucide-react";
@@ -174,10 +176,29 @@ function HireForm(props: {
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(place.environmentId));
   const managedPolicy = useManagedPolicy(place.environmentId);
   const [picked, setPicked] = useState<ModelSelection | null>(null);
+  const preferredSelection = (() => {
+    const preferred = template.preferredModel;
+    if (preferred === undefined) return null;
+    const source = { settings, providers, managedPolicy };
+    const provider = providers.find(
+      (candidate) =>
+        candidate.driver === preferred.driverKind &&
+        isProviderRunnable(source, place.projectId, candidate) &&
+        findProviderModel(candidate, preferred.model) !== undefined,
+    );
+    if (provider === undefined) return null;
+    const model = findProviderModel(provider, preferred.model);
+    return normalizeSelectionOptions(
+      { instanceId: provider.instanceId, model: preferred.model },
+      provider.driver,
+      model?.capabilities,
+    );
+  })();
   const modelSelection =
     picked !== null && providers.some(({ instanceId }) => instanceId === picked.instanceId)
       ? picked
-      : scheduledTaskDefaultModel({ settings, providers, managedPolicy }, project);
+      : (preferredSelection ??
+        scheduledTaskDefaultModel({ settings, providers, managedPolicy }, project));
 
   const [name, setName] = useState(template.name);
   const [role, setRole] = useState(() => (template.role === "" ? "" : messages(template.role)));
@@ -186,6 +207,7 @@ function HireForm(props: {
     template.duties.map((duty) => ({ ...duty, on: duty.optional !== true })),
   );
   const [worksOnCode, setWorksOnCode] = useState(template.worksOnCode === true);
+  const [manager, setManager] = useState(template.manager === true);
   const hasCode = project?.codebaseProjectId != null;
 
   const canHire = useAtomValue(teamEnvironment.hire.permissionAtom(place.environmentId));
@@ -206,6 +228,7 @@ function HireForm(props: {
         job: job.trim(),
         modelSelection,
         ...(hasCode && worksOnCode ? { worksOnCode } : {}),
+        ...(manager ? { manager: true } : {}),
         duties: duties
           .filter(({ on }) => on)
           .map(({ title, prompt, timeOfDay, weekdays }) => ({
@@ -359,6 +382,10 @@ function HireForm(props: {
             </ul>
           </Field>
         )}
+        <Label className="cursor-pointer">
+          <Checkbox checked={manager} onCheckedChange={(checked) => setManager(checked === true)} />
+          <T>Manages teammates (orchestrates and reviews their work)</T>
+        </Label>
         {hasCode ? (
           <Label className="cursor-pointer">
             <Checkbox

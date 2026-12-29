@@ -95,6 +95,7 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
             job: input.job,
             modelSelection,
             worksOnCode: input.worksOnCode === true,
+            ...(input.manager === undefined ? {} : { manager: input.manager }),
             duties: input.duties ?? [],
           },
           { createdBy: "agent", creationSource: "mcp" },

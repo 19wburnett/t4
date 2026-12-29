@@ -4,7 +4,7 @@ import { isMap, parseDocument, type Document } from "yaml";
 
 export const BRAIN_DIR = "company";
 /** Folders in `company/` that hold something other than records. */
-const RESERVED_FOLDERS = new Set(["outbox"]);
+const RESERVED_FOLDERS = new Set(["outbox", "state"]);
 export const COLLECTION_README = "README.md";
 const LOG_HEADING = "## Log";
 
