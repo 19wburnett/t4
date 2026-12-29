@@ -59,7 +59,7 @@ panel. It reads how they have been doing and proposes up to three changes.
 
 They run on any provider this machine is signed in to, with your own plan. An
 agent in one of the company's chats can also hire someone when you ask it to, if
-that chat has full access.
+that chat has full access. So can your [team lead](#a-team-lead).
 
 ## Work with them
 
@@ -121,6 +121,10 @@ Hire a **Team lead**, or switch on **Runs the team** for someone you have. They
 see everyone's numbers and lists, hand out work, and check what was called done.
 The others' questions go to them first, and only what you have to decide reaches
 you. Their side panel shows the numbers of the whole team.
+
+Ask your lead in their chat to hire someone, and they do. On their own they can
+only propose it. Whoever they hire starts without the lead's **Limits**, so set
+those in the new employee's side panel. The lead's chat needs full access.
 
 A lead cannot approve anything for you or change anyone's numbers. Let them run
 on another model than most of the team: two of the same kind tend to miss the

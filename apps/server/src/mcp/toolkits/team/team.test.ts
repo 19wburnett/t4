@@ -42,6 +42,10 @@ const ottosHelp = ThreadId.make("ottos-help");
 const askedByBea = ThreadId.make("asked-by-bea");
 /** Otto's own chat, where Bea just wrote to him from her work. */
 const ottos = ThreadId.make("employee:oak-homes:otto");
+/** The chat of Cleo, who leads the team, where she works by herself, and one Bea had started. */
+const cleos = ThreadId.make("employee:oak-homes:cleo");
+const cleosWork = ThreadId.make("work:employee:oak-homes:cleo");
+const cleosHelp = ThreadId.make("cleos-help");
 /** Where the owner and an agent design someone, and a chat of the owner's a teammate wrote in. */
 const design = ThreadId.make("design:1");
 const shared = ThreadId.make("shared");
@@ -54,6 +58,9 @@ const chats: Record<string, Partial<OrchestrationV2ThreadShell>> = {
   [beasTask]: {},
   [beasWork]: { bot: "bea" as never },
   [ottos]: { bot: "otto" as never },
+  [cleos]: { bot: "cleo" as never },
+  [cleosWork]: { bot: "cleo" as never },
+  [cleosHelp]: { bot: "cleo" as never, lineage: { parentThreadId: beas } as never },
   [ottosHelp]: { bot: "otto" as never, lineage: { parentThreadId: beasWork } as never },
 };
 
@@ -117,6 +124,7 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
                 records: [
                   { id: "bea", title: "Bea", fields: {} },
                   { id: "otto", title: "Otto", fields: {} },
+                  { id: "cleo", title: "Cleo", fields: { lead: true } },
                 ],
               } as never),
             saveRecord: ({ recordId }) =>
@@ -221,8 +229,8 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
           }),
         ),
       );
-    const hire = (from: ThreadId) =>
-      call(from, "t4_hire", { name: "Mira", role: "Sales", job: "Write to customers." });
+    const hire = (from: ThreadId, more: Record<string, unknown> = {}) =>
+      call(from, "t4_hire", { name: "Mira", role: "Sales", job: "Write to customers.", ...more });
     const change = (from: ThreadId, action: string, employee?: string) =>
       call(from, "t4_employee", { action, ...(employee === undefined ? {} : { employee }) });
 
@@ -234,7 +242,7 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
     expect(yield* rewrite(owners)).toBe("changed bea");
     expect(yield* change(owners, "pause", "BEA")).toBe("paused bea");
     expect(yield* change(owners, "let_go", "Otto")).toBe("let go otto");
-    expect(yield* change(owners, "pause")).toContain("On the team: Bea, Otto");
+    expect(yield* change(owners, "pause")).toContain("On the team: Bea, Otto, Cleo");
 
     // Whoever wished for someone sees them first.
     expect(yield* hire(design)).toContain("refused");
@@ -258,7 +266,12 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
     ownerIsThere.now = true;
     expect(yield* measure(beas, "Bea")).toBe("bea: Bids in 9");
     expect(yield* measure(beas, "Otto")).toContain("refused");
+    // Whoever leads the team hires on the owner's word, and nobody else on the team does.
+    expect(yield* hire(cleos, { reportsTo: "Otto" })).toBe("hired Mira");
+    expect(yield* hire(cleos, { lead: true })).toContain("refused");
+    for (const from of [beas, cleosHelp]) expect(yield* hire(from)).toContain("refused");
     ownerIsThere.now = false;
+    for (const from of [cleos, cleosWork]) expect(yield* hire(from)).toContain("refused");
 
     // What a stranger's email says neither stays as a rule nor loses its mark on the way.
     const work = yield* TeamWork.TeamWork;

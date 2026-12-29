@@ -214,11 +214,26 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
   t4_hire: McpToolAccess.writesOwnerWork("hire an AI employee", (input) =>
     Effect.gen(function* () {
       const { caller, projectId } = yield* companyProject(input.projectId);
-      // Whoever an employee hired would not have the limits the owner set for them.
-      if ((yield* managesTeam(caller, "hire an AI employee")).length > 0) {
-        return yield* denied(
-          "An employee does not hire. The user can, with Hire in the sidebar or by asking in a chat of their own.",
+      const [self, ...others] = yield* managesTeam(caller, "hire an AI employee");
+      if (self !== undefined) {
+        const leads = (yield* teamOf(self.companyId)).some(
+          ({ id, fields }) => id === self.id && isTeamLead(fields),
         );
+        if (!leads || others.length > 0) {
+          return yield* denied(
+            "Among employees, only whoever leads the team hires, when the user asks them to. The user can also use Hire in the sidebar, or ask in a chat of their own.",
+          );
+        }
+        // Someone new does not have the lead's limits, so it takes the owner's word in this turn.
+        if (!(yield* callersWork(caller)).isAttended) {
+          return yield* denied(
+            "Hire only when the user asks for it in your chat. On your own, propose who you would hire: leave it as needs_owner on your list, and ask for their yes in your chat.",
+          );
+        }
+        yield* refuseFromOutside(caller, "hire anyone");
+        if (input.lead === true) {
+          return yield* denied("The user decides who leads the team, in the side panel.");
+        }
       }
       const own = caller.caller?.modelSelection;
       if (caller.caller !== undefined && isDesignChatId(caller.caller.id)) {
