@@ -16,6 +16,30 @@ export const employeeChatId = (projectId: string, employeeId: string, generation
 
 export const isEmployeeChatId = (threadId: string): boolean => threadId.startsWith(CHAT_ID_PREFIX);
 
+const WORK_CHAT_PREFIX = "work:";
+
+/**
+ * Where an employee works by themselves, next to the chat they talk in: the rounds T4 starts neither
+ * fill that chat nor make its owner wait. Named after it, so whoever comes later gets a new one.
+ */
+export const employeeWorkChatId = (chatId: string, generation = 1): string =>
+  `${WORK_CHAT_PREFIX}${generation === 1 ? "" : `${generation}:`}${chatId}`;
+
+export const isEmployeeWorkChatId = (threadId: string): boolean =>
+  /^work:(\d+:)?employee:/.test(threadId);
+
+/** The chat people talk to them in, from the one they work in. */
+export const employeeChatOf = (workChatId: string): string =>
+  workChatId.replace(/^work:(\d+:)?/, "");
+
+const DESIGN_CHAT_PREFIX = "design:";
+
+/** A chat with whoever designs new employees, or makes one better, together with the owner. */
+export const designChatId = (id: string): string => `${DESIGN_CHAT_PREFIX}${id}`;
+
+export const isDesignChatId = (threadId: string): boolean =>
+  threadId.startsWith(DESIGN_CHAT_PREFIX);
+
 /** Where the policy rules for one employee live, next to those of its project and company. */
 export const employeePolicyPlace = (projectId: string, employeeId: string): string =>
   employeeChatId(projectId, employeeId);
@@ -73,6 +97,16 @@ export function findEmployee<T extends { readonly id: string; readonly title: st
     records.find(({ id, title }) => id.toLowerCase() === name || title.toLowerCase() === name)
   );
 }
+
+/** "80%" and "$5", but "3 calls". */
+export const withUnit = (amount: string | number, unit = ""): string =>
+  `${amount}${/^\p{L}{2,}/u.test(unit) ? " " : ""}${unit}`;
+
+/** In the record of the one who runs the team. */
+export const LEAD_FIELD = "lead";
+
+export const isTeamLead = (fields: Readonly<Record<string, unknown>>): boolean =>
+  fields[LEAD_FIELD] === true || fields[LEAD_FIELD] === "true";
 
 /** In a record while its employee is paused: the ids of the duties to start again afterwards. */
 export const PAUSED_FIELD = "paused";

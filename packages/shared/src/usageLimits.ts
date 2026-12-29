@@ -58,6 +58,8 @@ export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string | null,
+  /** How much of a window may be used before it counts as exhausted. */
+  atPercent = 100,
 ) {
   const windows = planUsageWindows(provider?.driver, provider?.usageLimits?.windows ?? []);
   // Claude's monthly spend cap covers extra usage when the account has plan windows.
@@ -68,7 +70,7 @@ export function exhaustedUsageWindow(
     (window) =>
       !(hasClaudePlanWindows && window.id === "monthly_spend") &&
       window.overageAllowed !== true &&
-      (window.usedPercent ?? 0) >= 100 &&
+      (window.usedPercent ?? 0) >= atPercent &&
       (model == null || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model == null ||
         window.providerIds === undefined ||

@@ -2,7 +2,7 @@ import { msg } from "gt-react";
 
 import { ArtifactsSidebarLink } from "../components/artifacts/ArtifactsSidebarLink";
 import { EmailSidebarLink } from "../components/email/EmailSidebarLink";
-import { MissionControlSidebarLink } from "../components/team/MissionControlSidebarLink";
+import { OverviewSidebarLink } from "../components/team/OverviewSidebarLink";
 import { NeedsYouLink } from "../components/team/NeedsYouLink";
 import { SidebarTeam } from "../components/team/SidebarTeam";
 import { t4ExtensionSlots } from "./T4ExtensionSlots";
@@ -33,12 +33,12 @@ t4ExtensionSlots.register("sidebar-section", {
   render: ({ pathname }) => <EmailSidebarLink pathname={pathname} />,
 });
 t4ExtensionSlots.register("sidebar-section", {
-  id: "t4.team.mission-control",
+  id: "t4.team.overview",
   placement: "above-projects",
-  order: 50,
-  label: msg("Mission Control"),
+  order: 15,
+  label: msg("Overview"),
   isVisible: ({ isSearchingThreads }) => !isSearchingThreads,
-  render: ({ pathname }) => <MissionControlSidebarLink pathname={pathname} />,
+  render: ({ pathname }) => <OverviewSidebarLink pathname={pathname} />,
 });
 t4ExtensionSlots.register("sidebar-section", {
   id: "t4.artifacts.library",

@@ -4,6 +4,8 @@ import type {
   OrchestrationV2AppThread,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { isEmployeeWorkChatId } from "@t3tools/shared/companyTeam";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -32,7 +34,10 @@ export interface Chats<E> {
     readonly getThreadShell: (
       threadId: ThreadId,
     ) => Effect.Effect<
-      Pick<OrchestrationV2ThreadShell, "bot" | "lineage" | "memberId" | "projectId"> | null,
+      Pick<
+        OrchestrationV2ThreadShell,
+        "bot" | "createdAt" | "lineage" | "memberId" | "projectId"
+      > | null,
       E
     >;
     readonly getThreadRecords: (
@@ -80,6 +85,38 @@ export const employeesBehind = Effect.fn("Team.employeesBehind")(function* <E>(
       (yield* threads.getThreadRecords(next, [])).thread.launchedFrom?.threadId;
   }
   return employees;
+});
+
+/**
+ * The employee whose own work a chat is part of: the one T4 starts rounds in, or a task that was
+ * given away in one, to whomever. `since` is when it was: they are in another round by now, maybe.
+ */
+export const roundBehind = Effect.fn("Team.roundBehind")(function* <E>(
+  { projects, threads }: Chats<E>,
+  threadId: ThreadId,
+): Effect.fn.Return<
+  { readonly employee: EmployeeRef; readonly since: DateTime.Utc | null } | null,
+  E | ProjectsError
+> {
+  const seen = new Set<ThreadId>();
+  let since: DateTime.Utc | null = null;
+  let next: ThreadId | undefined = threadId;
+  while (next !== undefined && !seen.has(next)) {
+    seen.add(next);
+    const chat: Effect.Success<ReturnType<Chats<E>["threads"]["getThreadShell"]>> =
+      yield* threads.getThreadShell(next);
+    if (chat === null) return null;
+    if (isEmployeeWorkChatId(next)) {
+      return chat.bot == null
+        ? null
+        : { employee: yield* employeeIn(projects, chat.projectId, chat.bot), since };
+    }
+    since = chat.createdAt;
+    next =
+      chat.lineage.parentThreadId ??
+      (yield* threads.getThreadRecords(next, [])).thread.launchedFrom?.threadId;
+  }
+  return null;
 });
 
 /**

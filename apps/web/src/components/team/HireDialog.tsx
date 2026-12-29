@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { scheduledTaskDefaultModel } from "@t3tools/client-runtime/scheduled-task-model";
+import { type KpiDraft, kpiDraftsOf, kpisOf } from "@t3tools/client-runtime/state/team";
+import { DEFAULT_WORKDAY } from "@t3tools/contracts/team";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { ArrowLeftIcon } from "lucide-react";
+import { ArrowLeftIcon, PencilRulerIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import type { CompanyWorkspaceEntry } from "~/companyWorkspace";
@@ -16,7 +18,7 @@ import { useProject } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { providersIgnoringCheckedAtAtom } from "~/state/server";
-import { teamEnvironment, type TeamPlace } from "~/state/team";
+import { hasEmployeeWorkAtom, teamEnvironment, type TeamPlace } from "~/state/team";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -38,8 +40,10 @@ import { toastManager } from "../ui/toast";
 import { DutyDays } from "./DutyDays";
 import { EmployeeFace } from "./EmployeeFace";
 import { EmployeeModelPicker } from "./EmployeeModelPicker";
+import { KpiFields } from "./KpiFields";
 import { type EmployeeTemplate, FIRST_HIRES, MORE_HIRES, SOMEONE_ELSE } from "./employeeTemplates";
 import { reportTeamFailure } from "./reportTeamFailure";
+import { useDesign } from "./useDesign";
 import { placesOf } from "./useTeam";
 
 export function HireDialog(props: {
@@ -69,7 +73,7 @@ export function HireDialog(props: {
           </DialogDescription>
         </DialogHeader>
         {template === null ? (
-          <JobPicker onPick={setTemplate} />
+          <JobPicker companies={props.companies} onPick={setTemplate} onDesigning={props.onClose} />
         ) : (
           <HireForm
             template={template}
@@ -83,11 +87,19 @@ export function HireDialog(props: {
   );
 }
 
-function JobPicker(props: { readonly onPick: (template: EmployeeTemplate) => void }) {
+function JobPicker(props: {
+  readonly companies: ReadonlyArray<CompanyWorkspaceEntry>;
+  readonly onPick: (template: EmployeeTemplate) => void;
+  readonly onDesigning: () => void;
+}) {
   const messages = useMessages();
   return (
     <DialogPanel>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <DesignForm companies={props.companies} onStarted={props.onDesigning} />
+      <p className="text-xs text-muted-foreground">
+        <T>Or start from a job</T>
+      </p>
+      <div className="grid gap-2 sm:grid-cols-2">
         {FIRST_HIRES.map((template) => (
           <button
             key={template.id}
@@ -122,6 +134,64 @@ function JobPicker(props: { readonly onPick: (template: EmployeeTemplate) => voi
   );
 }
 
+/** The owner says what they want off their hands, and an agent works out the rest with them. */
+function DesignForm(props: {
+  readonly companies: ReadonlyArray<CompanyWorkspaceEntry>;
+  readonly onStarted: () => void;
+}) {
+  const { place, picker } = useCompanyPicker(props.companies);
+  const id = useId();
+  const gt = useGT();
+  const hasWork = useAtomValue(hasEmployeeWorkAtom(place.environmentId));
+  const { design, starting, canDesign } = useDesign(place);
+  const [wish, setWish] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-xl border border-border bg-background p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (wish.trim() === "" || starting) return;
+        void design(wish.trim()).then((started) => {
+          if (started) props.onStarted();
+        });
+      }}
+    >
+      <Label htmlFor={`${id}-wish`}>
+        <PencilRulerIcon aria-hidden className="size-4 text-primary" />
+        <T>What should someone take off your hands?</T>
+      </Label>
+      <Textarea
+        id={`${id}-wish`}
+        autoFocus
+        rows={3}
+        maxLength={8_000}
+        placeholder={gt`I spend an hour a day chasing unpaid invoices, and I forget half of them.`}
+        value={wish}
+        onChange={(event) => setWish(event.target.value)}
+      />
+      {picker}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          {hasWork ? (
+            <T>AI looks at how you do it today, asks a few questions, and hires on your yes.</T>
+          ) : (
+            <OlderMachine />
+          )}
+        </p>
+        <Button
+          type="submit"
+          size="sm"
+          className="shrink-0"
+          disabled={wish.trim() === "" || !canDesign || starting}
+        >
+          {starting ? <Spinner /> : null}
+          <T>Design with AI</T>
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function Field(props: {
   readonly label: ReactNode;
   readonly htmlFor?: string;
@@ -141,18 +211,9 @@ function Field(props: {
 
 const placeKey = (place: TeamPlace) => JSON.stringify([place.environmentId, place.projectId]);
 
-function HireForm(props: {
-  readonly template: EmployeeTemplate;
-  readonly companies: ReadonlyArray<CompanyWorkspaceEntry>;
-  readonly onBack: () => void;
-  readonly onHired: () => void;
-}) {
-  const { template, companies } = props;
-  const id = useId();
+/** Which company, and on which machine, for whoever has more than one. */
+function useCompanyPicker(companies: ReadonlyArray<CompanyWorkspaceEntry>) {
   const gt = useGT();
-  const messages = useMessages();
-  const navigate = useNavigate();
-  const isNarrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const { environments } = useEnvironments();
   const machineName = (environmentId: string) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
@@ -168,6 +229,47 @@ function HireForm(props: {
   );
   const [chosen, setChosen] = useState(() => placeKey(places[0]!));
   const place = places.find((candidate) => placeKey(candidate) === chosen) ?? places[0]!;
+  const picker =
+    places.length < 2 ? null : (
+      <Field label={<T>Company</T>}>
+        <Select
+          value={placeKey(place)}
+          onValueChange={(value) => {
+            if (value !== null) setChosen(value);
+          }}
+        >
+          <SelectTrigger size="sm" aria-label={gt`Company`}>
+            <SelectValue>{place.label}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {places.map((option) => (
+              <SelectItem key={placeKey(option)} value={placeKey(option)}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Field>
+    );
+  return { place, picker };
+}
+
+const OlderMachine = () => <T>That machine runs an older T4. Update it to use this.</T>;
+
+function HireForm(props: {
+  readonly template: EmployeeTemplate;
+  readonly companies: ReadonlyArray<CompanyWorkspaceEntry>;
+  readonly onBack: () => void;
+  readonly onHired: () => void;
+}) {
+  const { template, companies } = props;
+  const id = useId();
+  const gt = useGT();
+  const messages = useMessages();
+  const navigate = useNavigate();
+  const isNarrow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const { place, picker } = useCompanyPicker(companies);
+  const hasWork = useAtomValue(hasEmployeeWorkAtom(place.environmentId));
   const project = useProject(scopeProjectRef(place.environmentId, place.projectId));
 
   const settings = useEnvironmentSettings(place.environmentId);
@@ -185,6 +287,10 @@ function HireForm(props: {
   const [duties, setDuties] = useState(() =>
     template.duties.map((duty) => ({ ...duty, on: duty.optional !== true })),
   );
+  const [numbers, setNumbers] = useState<ReadonlyArray<KpiDraft>>(() =>
+    kpiDraftsOf(template.kpis ?? []).map((draft) => ({ ...draft, name: messages(draft.name) })),
+  );
+  const kpis = kpisOf(numbers);
   const [worksOnCode, setWorksOnCode] = useState(template.worksOnCode === true);
   const hasCode = project?.codebaseProjectId != null;
 
@@ -192,7 +298,11 @@ function HireForm(props: {
   const hire = useAtomCommand(teamEnvironment.hire, { reportFailure: false });
   const [hiring, setHiring] = useState(false);
   const isComplete =
-    name.trim() !== "" && role.trim() !== "" && job.trim() !== "" && modelSelection !== null;
+    name.trim() !== "" &&
+    role.trim() !== "" &&
+    job.trim() !== "" &&
+    modelSelection !== null &&
+    kpis !== null;
 
   const submit = async () => {
     if (!isComplete || !canHire || hiring) return;
@@ -206,6 +316,13 @@ function HireForm(props: {
         job: job.trim(),
         modelSelection,
         ...(hasCode && worksOnCode ? { worksOnCode } : {}),
+        ...(hasWork
+          ? {
+              kpis,
+              workday: { ...DEFAULT_WORKDAY, ...template.workday },
+              ...(template.lead === true ? { lead: true } : {}),
+            }
+          : {}),
         duties: duties
           .filter(({ on }) => on)
           .map(({ title, prompt, timeOfDay, weekdays }) => ({
@@ -285,7 +402,15 @@ function HireForm(props: {
         </Field>
         <Field
           label={<T context="the provider and model an AI employee uses">Runs on</T>}
-          hint={<T>Your own plan. Switch whenever you like: they keep what they remember.</T>}
+          hint={
+            template.lead === true ? (
+              <T>
+                Best on another model than most of the team, so they do not miss the same mistakes.
+              </T>
+            ) : (
+              <T>Your own plan. Switch whenever you like: they keep what they remember.</T>
+            )
+          }
         >
           <EmployeeModelPicker
             environmentId={place.environmentId}
@@ -294,27 +419,19 @@ function HireForm(props: {
             onChange={setPicked}
           />
         </Field>
-        {places.length > 1 ? (
-          <Field label={<T>Company</T>}>
-            <Select
-              value={placeKey(place)}
-              onValueChange={(value) => {
-                if (value !== null) setChosen(value);
-              }}
-            >
-              <SelectTrigger size="sm" aria-label={gt`Company`}>
-                <SelectValue>{place.label}</SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {places.map((option) => (
-                  <SelectItem key={placeKey(option)} value={placeKey(option)}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </Field>
-        ) : null}
+        {picker}
+        <Field
+          label={<T context="the numbers an AI employee is measured by">Numbers</T>}
+          hint={
+            hasWork ? (
+              <T>Results, not activity. They work towards these by themselves.</T>
+            ) : (
+              <OlderMachine />
+            )
+          }
+        >
+          {hasWork ? <KpiFields drafts={numbers} onChange={setNumbers} /> : null}
+        </Field>
         {duties.length === 0 ? null : (
           <Field
             label={<T context="work an AI employee starts by themselves">Duties</T>}

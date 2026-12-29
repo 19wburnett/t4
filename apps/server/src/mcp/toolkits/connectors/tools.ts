@@ -11,6 +11,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderInstanceRegistry from "../../../provider/ProviderInstanceRegistry.ts";
 import * as ConnectorGuard from "../../../t4/connectors/ConnectorGuard.ts";
+import * as TeamWork from "../../../t4/team/TeamWork.ts";
 import * as ThreadNotices from "../../../t4/ThreadNotices.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -25,6 +26,7 @@ const shared = {
     ProjectService.ProjectService,
     Connectors.Connectors,
     ConnectorGuard.ConnectorGuard,
+    TeamWork.TeamWork,
     ThreadNotices.ThreadNotices,
   ],
 };

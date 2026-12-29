@@ -401,21 +401,22 @@ const companyBrainExtension = defineT4Extension({
 const teamExtension = defineT4Extension({
   id: "t4.team",
   name: "AI employees",
-  summary: "Hire a company's AI employees, and the memory each of them keeps.",
+  summary: "A company's AI employees: hiring them, their numbers, their work and their memory.",
   domain: "brain",
-  aliases: ["employee", "employees", "team", "hire", "memory", "remember"],
+  aliases: ["employee", "employees", "team", "hire", "memory", "remember", "kpi", "todo"],
   mcpToolkits: [
     defineT4McpToolkit({
       id: "t4.team.mcp",
       name: "AI employees Toolkit",
       domain: "brain",
-      summary: "Hire an AI employee, and change what one remembers.",
+      summary: "Hire or change an AI employee, and keep their list of work and memory.",
       toolkit: TeamToolkit,
       handlers: TeamHandlers.layer,
     }),
   ],
   metadata: {
-    services: ["Team", "EmployeeBriefing"],
+    services: ["Team", "TeamWork", "EmployeeBriefing", "WorkRounds", "MailWatch"],
+    migrations: [6],
   },
 });
 

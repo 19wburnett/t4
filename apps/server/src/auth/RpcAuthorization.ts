@@ -153,6 +153,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.companyBrainListRecords]: AuthFilesystemReadScope,
   [WS_METHODS.companyBrainReadRecord]: AuthFilesystemReadScope,
   [WS_METHODS.companyBrainSourceStatus]: AuthFilesystemReadScope,
+  // Names customers and quotes mail, like the records it is about.
+  [WS_METHODS.teamBoard]: AuthFilesystemReadScope,
   // Artifacts are files, so a viewer of threads alone cannot read them.
   [WS_METHODS.artifactsList]: AuthFilesystemReadScope,
   [WS_METHODS.artifactsGet]: AuthFilesystemReadScope,

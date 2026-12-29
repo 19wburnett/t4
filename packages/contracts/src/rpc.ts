@@ -604,8 +604,11 @@ import {
 import {
   TeamAddDutyInput,
   TeamChat,
+  TeamDesignInput,
   TeamEmployeeInput,
   TeamError,
+  TeamBoard,
+  TeamBoardInput,
   TeamHireInput,
   TeamHireResult,
   TeamOpenChatInput,
@@ -899,7 +902,9 @@ export const WS_METHODS = {
   emailOpenAttachment: "email.openAttachment",
   emailUpdate: "email.update",
   emailReply: "email.reply",
+  teamBoard: "team.board",
   teamHire: "team.hire",
+  teamDesign: "team.design",
   teamOpenChat: "team.openChat",
   teamUpdate: "team.update",
   teamAddDuty: "team.addDuty",
@@ -2055,9 +2060,21 @@ const WsEmailReplyRpc = Rpc.make(WS_METHODS.emailReply, {
 
 const teamErrors = Schema.Union([TeamError, EnvironmentAuthorizationError]);
 
+const WsTeamBoardRpc = Rpc.make(WS_METHODS.teamBoard, {
+  payload: TeamBoardInput,
+  success: TeamBoard,
+  error: teamErrors,
+});
+
 const WsTeamHireRpc = Rpc.make(WS_METHODS.teamHire, {
   payload: TeamHireInput,
   success: TeamHireResult,
+  error: teamErrors,
+});
+
+const WsTeamDesignRpc = Rpc.make(WS_METHODS.teamDesign, {
+  payload: TeamDesignInput,
+  success: TeamChat,
   error: teamErrors,
 });
 
@@ -3861,7 +3878,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsEmailOpenAttachmentRpc,
   WsEmailUpdateRpc,
   WsEmailReplyRpc,
+  WsTeamBoardRpc,
   WsTeamHireRpc,
+  WsTeamDesignRpc,
   WsTeamOpenChatRpc,
   WsTeamUpdateRpc,
   WsTeamAddDutyRpc,

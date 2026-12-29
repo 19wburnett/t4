@@ -228,6 +228,24 @@ export const argList = (args: Args, key: string): ReadonlyArray<string> => {
     (entry): entry is string => typeof entry === "string" && headerLine(entry) !== "",
   );
 };
+const ADDRESS = String.raw`[^\s<>()\[\],;:"\\@]+@[^\s<>()\[\],;:"\\@]+`;
+const BARE_MAILBOX = new RegExp(`^(${ADDRESS})$`);
+const NAMED_MAILBOX = new RegExp(`^(?:"(?:\\\\.|[^"\\\\])*"|[^"<>@:;]*)\\s*<(${ADDRESS})>$`);
+/**
+ * The addresses an email goes to, in small letters. Null when one of them could be read in more
+ * than one way: whoever goes by this must not see one address while Gmail writes to another.
+ */
+export const recipientsOf = (args: Args): ReadonlyArray<string> | null => {
+  const addresses = ["to", "cc", "bcc"]
+    .flatMap((key) => argList(args, key))
+    .flatMap(splitMailboxes)
+    .map((mailbox) => mailbox.trim())
+    .filter((mailbox) => mailbox !== "")
+    .map((mailbox) => (BARE_MAILBOX.exec(mailbox) ?? NAMED_MAILBOX.exec(mailbox))?.[1]);
+  return addresses.every((address) => address !== undefined)
+    ? addresses.map((address) => address.toLowerCase())
+    : null;
+};
 /** What a call leaves out or blank that its tool cannot work without, such as who a mail goes to. */
 export const googleMissingArguments = (name: string, args: Args): ReadonlyArray<string> => {
   const tool = GOOGLE_TOOLS.find((candidate) => candidate.name === name);

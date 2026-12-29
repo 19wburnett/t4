@@ -1,16 +1,61 @@
 # AI employees
 
 An AI employee does one job for a company and stays. They have a chat that goes
-on for good, remember what you teach them, start work by themselves, and ask you
-before anything reaches other people.
+on for good, remember what you teach them, work towards the numbers you set
+without being told to keep going, and ask you before anything reaches other
+people.
+
+## Check team performance
+
+Open **Overview → Team** in the sidebar, or **Settings → Team & machines → Overview**
+on a phone. Targets met counts only KPIs with a reading this period. A dash means
+no report yet. The duty indicator counts the last successful or failed run of each
+enabled duty. Select a pencil to edit targets or use **Improve with AI** to work
+through a suggested change.
+
+**Things to refine** also flags broken connections and open records in
+`company/goals/` without an `owner`. **Instruction changes** tracks edits to an
+employee’s job made through T4. It compares matching KPI reports over equal time
+on either side, up to seven days each way, stopping at the next or previous edit.
+A change in results alone doesn’t establish the cause.
+
+Use the sidebar to answer an employee or open **Needs you** for shared threads.
+On a phone, use **Inbox** for questions and shared threads. **Manage** under an
+employee lets you change targets, set limits, choose a lead and pause or resume work.
+
+## See company results
+
+Choose **Overview → CEO → Add month**. Enter revenue and total costs in USD.
+The figures are shared with everyone who can read the company records. Use
+**Edit** to update a month. Select a month to inspect its results.
+
+Profit is revenue minus costs. Margin is profit divided by revenue.
+For cost per outcome, enter the number of outcomes covered by those costs.
+Use the same unit each month. For first-pass acceptance, enter how many items
+were accepted on first review and how many needed rework. Leave optional counts
+blank if unknown. A zero denominator shows a dash.
+
+An employee with record access can maintain these same monthly records in
+`company/performance/`. Use one record per `month` (YYYY-MM) with numeric
+`revenue` and `costs`, plus optional `outcomes`, `accepted` and `reworked`.
+The dashboard reads those records directly. It doesn’t import bank transactions.
 
 ## Hire someone
 
 Choose **Hire** next to **Team** in the sidebar, or under **Team & ops** in
-Settings → Company. You need a [company](./company-channels.md) first. Pick a
-job, such as Engineer, Bid coordinator or Sales, or describe one yourself. Read
-their job before you hire: it is what they work from, so write it as you would
-to a new colleague.
+Settings → Company. You need a [company](./company-channels.md) first.
+
+- **Let AI design them.** Say what someone should take off your hands and choose
+  **Design with AI**. An agent looks at how you do it today in your records, mail
+  and chats, asks a few questions one at a time, and shows you a draft: their job,
+  numbers and duties. It asks for your approval before hiring and gives the employee a practice
+  case with instructions to describe what they would do.
+- **Start from a job**, such as Team lead, Engineer, Bid coordinator or Sales, or
+  describe one yourself. Read their job before you hire: it is what they work
+  from, so write it as you would to a new colleague.
+
+To make someone better later, choose **Improve with AI** in the menu of their side
+panel. It reads how they have been doing and proposes up to three changes.
 
 They run on any provider this machine is signed in to, with your own plan. An
 agent in one of the company's chats can also hire someone when you ask it to, if
@@ -30,11 +75,63 @@ The button with their face at the top of the chat opens the side panel with
 their duties, memory, limits and job. All of it can be changed there, and
 counts from their next message on.
 
+## Numbers
+
+Give each employee two or three numbers to reach, such as 10 calls booked a
+month or at most 5 open pull requests that are stuck. Set them when you hire
+someone, under **Numbers** in their side panel, or by telling them in their
+chat. They report what counts, with who or what it was, so you can check it.
+
+Pick results, not activity. Someone measured by emails sent will send more
+emails.
+
+## Work of their own
+
+Each employee keeps a list of what they still have to do. It is under **Work** in
+their side panel. What they promise you goes on it, and you can add to it, answer
+what they need, or take something off.
+
+While something on the list can be done now, T4 starts their next round by
+itself, one item at a time. They stop when everything waits for someone else, for
+a date, or for you. When nothing can be done now and a number is not reached, they plan
+what to do next, once a day.
+
+These rounds run in a chat of their own, listed under **Other chats** as "Mira at
+work", so your chat with them stays readable.
+
+- **Answers wake them.** When someone replies to an email they sent, they go on
+  within a minute or two. For other new mail that is theirs, add a Gmail search
+  under **On their own**, such as `subject:(bid OR quote)`.
+- **They ask when they are stuck.** After two rounds that changed nothing, the
+  item waits for you instead. Questions show as a card in their chat that you can
+  answer right there.
+- **You set how much.** Under **On their own**, choose how many rounds they start
+  a day, how many new people they may email, and whether they work around the
+  clock or on workdays from 7 to 7. T4 starts no rounds once 85% of your plan with
+  that provider is used up, so the rest is left for you.
+
+An email from outside can start work, but it cannot decide who else hears from
+your company. In that round they may answer the people in the conversation and
+keep records. Any other email or change in a connected service waits for your OK,
+even if you let agents send without asking.
+
+## A team lead
+
+Hire a **Team lead**, or switch on **Runs the team** for someone you have. They
+see everyone's numbers and lists, hand out work, and check what was called done.
+The others' questions go to them first, and only what you have to decide reaches
+you. Their side panel shows the numbers of the whole team.
+
+A lead cannot approve anything for you or change anyone's numbers. Let them run
+on another model than most of the team: two of the same kind tend to miss the
+same mistakes.
+
 ## Duties
 
-A duty is work they start by themselves, such as a check every morning. Each run
+A duty is work they start at a set time, such as a check every morning. Each run
 starts fresh, with their memory and the latest messages, and reports back in the
-chat. They can also set themselves a reminder, which shows up among their duties.
+chat. They can also give themselves one, for a set time or for when another
+service calls, such as a form on your website.
 
 Duties run on the machine the company is on. If it was off at that time, the
 duty is skipped and the chat says so. Start it from the side panel if you still
@@ -68,12 +165,13 @@ in their chat: they bring that request up again, and you approve it right there.
 
 **Limits** in the side panel hold one employee back further, for example to only
 reading mail. The strictest rule counts, so a limit never allows more than
-Settings → Connectors does. It also holds in chats they start and for work they
-hand to a teammate.
+Settings → Connectors does. Limits follow employees into chats they start. A
+teammate who takes an assignment works under their own limits.
 
 ## Pause or let go
 
-**Pause** stops their duties. They still answer when you write to them. **Let
+**Pause** stops their duties and their own work. They still answer when you
+write to them. **Let
 go**, in the menu next to it, stops their work, withdraws what they still asked
 for, and deletes their job and memory. The chat stays in the archive.
 
@@ -82,11 +180,12 @@ tell an agent in one of the company's chats to pause someone or let them go.
 
 ## Teammates
 
-Employees of the same company know about each other and hand over work that fits
-someone else's job better. The answer comes back to whoever asked.
+Employees of the same company know about each other. They put work that fits
+someone else's job better on that person's list, or ask them for an answer, which
+comes back to whoever asked.
 
 ## Muse as an employee
 
-Muse works outside T4 and cannot use its tools, so it does not write down
-anything itself. Add what it should remember in the side panel. If you review
+Muse works outside T4 and cannot use its tools, so it keeps no list, starts no
+work of its own, and does not write down anything itself. Add what it should remember in the side panel. If you review
 its replies for a company, an answer waits for you in the chat that asked.

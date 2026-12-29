@@ -86,7 +86,9 @@ export const T4_WS_RPC_TAGS = [
   WS_METHODS.emailOpenAttachment,
   WS_METHODS.emailUpdate,
   WS_METHODS.emailReply,
+  WS_METHODS.teamBoard,
   WS_METHODS.teamHire,
+  WS_METHODS.teamDesign,
   WS_METHODS.teamOpenChat,
   WS_METHODS.teamUpdate,
   WS_METHODS.teamAddDuty,
@@ -347,7 +349,9 @@ export const layer = (options: {
         // Closing the app right after Send must not leave open whether the answer went out.
         [WS_METHODS.emailReply]: (input) =>
           ownersMail(email.reply(input)).pipe(Effect.uninterruptible),
+        [WS_METHODS.teamBoard]: ({ projectId }) => manageTeam(team.board(projectId)),
         [WS_METHODS.teamHire]: (input) => manageTeam(team.hire(input)),
+        [WS_METHODS.teamDesign]: (input) => manageTeam(team.design(input)),
         [WS_METHODS.teamOpenChat]: (input) => manageTeam(team.openChat(input)),
         [WS_METHODS.teamUpdate]: (input) => manageTeam(team.update(input)),
         [WS_METHODS.teamAddDuty]: (input) => manageTeam(team.addDuty(input).pipe(Effect.as({}))),

@@ -1,16 +1,19 @@
 import type { ConnectorError } from "@t3tools/contracts/connectors";
 import type { DecisionQueueError } from "@t3tools/contracts/decisionQueue";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { TeamError } from "@t3tools/contracts/team";
 import { CONNECTOR_SERVICES, unconnectedServices } from "@t3tools/shared/connectorServices";
 import * as Effect from "effect/Effect";
 
 import { searchConnectorTools } from "../../../connectors/connectorSearch.ts";
 import * as Connectors from "../../../connectors/Connectors.ts";
+import { recipientsOf } from "../../../connectors/google/googleTools.ts";
 import * as ConnectorGuard from "../../../t4/connectors/ConnectorGuard.ts";
 import type { PolicyKernelError } from "../../../t4/policy/PolicyKernelService.ts";
-import { isSameWork } from "../../../t4/team/whoseWork.ts";
+import * as TeamWork from "../../../t4/team/TeamWork.ts";
+import { type EmployeeRef, isSameWork } from "../../../t4/team/whoseWork.ts";
 import * as ThreadNotices from "../../../t4/ThreadNotices.ts";
-import { callersChats, callersWork } from "../../callersWork.ts";
+import { callersChats, callersRound, callersWork } from "../../callersWork.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -20,7 +23,7 @@ import { ConnectorsToolkit } from "./tools.ts";
 
 const DEFAULT_SEARCH_LIMIT = 20;
 
-const failure = (error: ConnectorError | PolicyKernelError | DecisionQueueError) =>
+const failure = (error: ConnectorError | PolicyKernelError | DecisionQueueError | TeamError) =>
   new OrchestratorMcpFailure({
     code:
       error._tag === "ConnectorError" &&
@@ -32,6 +35,36 @@ const failure = (error: ConnectorError | PolicyKernelError | DecisionQueueError)
   });
 const refused = (message: string) =>
   new OrchestratorMcpFailure({ code: "capability_denied", message });
+
+/**
+ * Whether a stranger's email decides who hears from the company. An answer to the people in that
+ * conversation is what the round is for. Anything else is for the owner to allow.
+ */
+const goesOutside = (
+  { item }: TeamWork.Round,
+  call: Pick<ConnectorGuard.ConnectorCall, "connectorId" | "tool" | "arguments">,
+) => {
+  if (item?.outside !== true) return false;
+  const { conversation } = item;
+  const recipients = recipientsOf(call.arguments);
+  return !(
+    call.tool === "gmail_send" &&
+    conversation !== null &&
+    recipients !== null &&
+    call.connectorId === conversation.connectorId &&
+    call.arguments.threadId === conversation.conversationId &&
+    recipients.every((address) => conversation.people.includes(address))
+  );
+};
+
+const checkDailyMail = Effect.fnUntraced(function* (employee: EmployeeRef) {
+  const work = yield* TeamWork.TeamWork;
+  const { workday } = yield* work.board(employee);
+  if ((yield* work.startedToday(employee)) < workday.newEmailsPerDay) return;
+  return yield* refused(
+    `You have started ${workday.newEmailsPerDay} email conversations today, the most the user allows. Put the rest on your list for tomorrow. Do not use an old conversation or another way to reach them today. This is only for what you start yourself: when the user asks you in your chat, it does not count.`,
+  );
+});
 
 const said = (text: string) => ({ content: [{ type: "text" as const, text }], isError: false });
 
@@ -71,17 +104,28 @@ export const layer = McpToolAccess.toLayer(ConnectorsToolkit, {
       const thread = caller.caller;
       const { employees, startedAt, isAttended } = yield* callersWork(caller);
       const chats = yield* callersChats(caller);
-      const call = {
+      const work = yield* TeamWork.TeamWork;
+      const [employee] = employees;
+      const round = yield* callersRound(caller);
+      const asked = {
         connectorId: input.connectorId,
         tool: input.tool,
         arguments: input.arguments ?? {},
+      };
+      const call = {
+        ...asked,
         projectId: thread?.projectId ?? null,
         employees,
+        ...(round?.item == null ? {} : { itemId: round.item.id }),
+        outside: round !== null && goesOutside(round, asked),
       };
       const review = yield* guard.review(call).pipe(Effect.mapError(failure));
       /** What to say about requests for the same thing that this call may replace. */
       let olderNote: ReadonlyArray<ReturnType<typeof said>["content"][number]> = [];
       if (review._tag === "denied") return yield* refused(review.message);
+      /** An email that starts a conversation nobody asked for. There is a limit for a day. */
+      const isOwnIdea =
+        employee !== undefined && !isAttended && ConnectorGuard.startsConversation(call);
       if (review._tag === "ask") {
         // A teammate can answer the cards in chats they started, but the account is the owner's.
         const ownersChat = thread !== undefined && thread.memberId === undefined;
@@ -155,9 +199,14 @@ export const layer = McpToolAccess.toLayer(ConnectorsToolkit, {
           return { content: [...content, ...olderNote], isError };
         }
       }
-      const result = yield* (yield* Connectors.Connectors)
-        .callTool(call.connectorId, call.tool, call.arguments)
-        .pipe(
+      const connectors = yield* Connectors.Connectors;
+      const send = Effect.gen(function* () {
+        if (review._tag === "allowed" && isOwnIdea) {
+          yield* checkDailyMail(employee).pipe(
+            Effect.catchTags({ TeamError: (error) => Effect.fail(failure(error)) }),
+          );
+        }
+        const result = yield* connectors.callTool(call.connectorId, call.tool, call.arguments).pipe(
           Effect.mapError((error) =>
             error.reason === "unreachable"
               ? new OrchestratorMcpFailure({
@@ -167,6 +216,23 @@ export const layer = McpToolAccess.toLayer(ConnectorsToolkit, {
               : failure(error),
           ),
         );
+        const conversationId = ConnectorGuard.sentConversation(call, result);
+        if (employee !== undefined && conversationId !== null) {
+          yield* (
+            work
+              .noteMail(employee, {
+                connectorId: call.connectorId,
+                conversationId,
+                started: isOwnIdea,
+                itemId: round?.item?.id ?? null,
+              })
+              // It is sent. An answer nobody is woken for is still in the mailbox.
+              .pipe(Effect.ignore)
+          );
+        }
+        return result;
+      });
+      const result = yield* isOwnIdea ? work.oneMailAtATime(send) : send;
       return olderNote.length === 0
         ? result
         : { ...result, content: [...result.content, ...olderNote] };

@@ -1,3 +1,5 @@
+import { teamProjects } from "@t3tools/client-runtime/state/team";
+import { EmployeeOverview, PerformanceView, ResourceView } from "./EmployeeOverview.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -37,7 +39,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { SettingsSection } from "../settings/components/SettingsSection";
 
-type MissionTab = "inbox" | "links" | "machines" | "byos";
+type MissionTab = "overview" | "ceo" | "inbox" | "links" | "machines" | "byos";
 
 const ACCESS_LEVELS: ReadonlyArray<TeamMachineAccessLevel> = [
   "none",
@@ -104,16 +106,25 @@ export function TeamMissionControlScreen() {
     environments[0] ??
     null;
 
-  const companyProjectId = useMemo<ProjectId | null>(() => {
-    if (!activeEnvironment) return null;
-    const envProjects = allProjects.filter(
-      (project) => project.environmentId === activeEnvironment.environmentId,
-    );
-    const company = envProjects.find((project) => project.isCompany === true);
-    return company?.id ?? envProjects[0]?.id ?? null;
-  }, [activeEnvironment, allProjects]);
+  const [chosen, setChosen] = useState<ProjectId | null>(null);
+  const {
+    companies,
+    company,
+    hubProjectId: companyProjectId,
+  } = teamProjects(allProjects, activeEnvironment?.environmentId, chosen);
+  const [tab, setTab] = useState<MissionTab>("overview");
 
-  const [tab, setTab] = useState<MissionTab>("inbox");
+  const openThread = (threadId: ThreadId) => {
+    if (!activeEnvironment) return;
+    selectDetail({
+      name: "Thread",
+      params: {
+        environmentId: String(activeEnvironment.environmentId),
+        threadId: String(threadId),
+      },
+    });
+    if (navigation.canGoBack()) navigation.goBack();
+  };
 
   return (
     <SettingsScreen title={gt`Team & machines`}>
@@ -148,32 +159,78 @@ export function TeamMissionControlScreen() {
               </SettingsSection>
             ) : null}
 
+            {companies.length > 1 ? (
+              <SettingsSection title={gt`Company`} separated>
+                {companies.map((p) => (
+                  <ListRow
+                    key={p.id}
+                    label={p.title}
+                    detail={p.id === company?.id ? gt`Selected` : undefined}
+                    onPress={() => setChosen(p.id)}
+                  />
+                ))}
+              </SettingsSection>
+            ) : null}
             <SegmentedControl
               options={[
+                { value: "overview", label: gt`Overview` },
+                { value: "ceo", label: gt`CEO` },
                 { value: "inbox", label: gt`Inbox` },
-                { value: "links", label: gt`Join` },
-                { value: "machines", label: gt`Mesh` },
-                { value: "byos", label: gt`BYOS` },
+                { value: "manage", label: gt`Manage` },
               ]}
-              selected={tab}
-              onSelect={setTab}
+              selected={tab === "links" || tab === "byos" || tab === "machines" ? "manage" : tab}
+              onSelect={(value) => setTab(value === "manage" ? "links" : value)}
               size="compact"
             />
 
-            {tab === "inbox" ? (
-              <TeamInboxTab
-                environmentId={activeEnvironment.environmentId}
-                onOpenThread={(threadId) => {
-                  selectDetail({
-                    name: "Thread",
-                    params: {
-                      environmentId: String(activeEnvironment.environmentId),
-                      threadId: String(threadId),
-                    },
-                  });
-                  if (navigation.canGoBack()) navigation.goBack();
-                }}
+            {tab === "links" || tab === "byos" || tab === "machines" ? (
+              <SegmentedControl
+                options={[
+                  { value: "links", label: gt`Join` },
+                  { value: "machines", label: gt`Mesh` },
+                  { value: "byos", label: gt`BYOS` },
+                ]}
+                selected={tab}
+                onSelect={setTab}
+                size="compact"
               />
+            ) : null}
+            {tab === "ceo" ? (
+              company ? (
+                <PerformanceView
+                  key={JSON.stringify([company.environmentId, company.id])}
+                  company={company}
+                />
+              ) : (
+                <Text className="text-sm text-foreground-muted">
+                  <T>Set up a company in Settings → Company.</T>
+                </Text>
+              )
+            ) : tab === "overview" || tab === "inbox" ? (
+              <>
+                {tab === "overview" ? (
+                  <ResourceView
+                    environmentId={activeEnvironment.environmentId}
+                    projectId={companyProjectId}
+                    name={activeEnvironment.label}
+                    open={setTab}
+                  />
+                ) : null}
+                {company ? (
+                  <EmployeeOverview
+                    key={JSON.stringify([company.environmentId, company.id, tab])}
+                    company={company}
+                    inbox={tab === "inbox"}
+                    onOpenThread={openThread}
+                  />
+                ) : null}
+                {tab === "inbox" ? (
+                  <TeamInboxTab
+                    environmentId={activeEnvironment.environmentId}
+                    onOpenThread={openThread}
+                  />
+                ) : null}
+              </>
             ) : tab === "links" ? (
               companyProjectId !== null ? (
                 <TeamJoinLinksTab

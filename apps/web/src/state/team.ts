@@ -1,29 +1,19 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  createTeamEnvironmentAtoms,
-  TEAM,
-  type TeamMember,
-  teamOf,
-} from "@t3tools/client-runtime/state/team";
-import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
-import { AuthFilesystemReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { createTeamRoster, type TeamMember } from "@t3tools/client-runtime/state/team";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { isEmployeeWorkChatId } from "@t3tools/shared/companyTeam";
 import * as Equal from "effect/Equal";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { companyBrainEnvironment } from "./companyBrain";
+import { connectorEnvironment } from "./connectors";
 import { decisionQueueEnvironment } from "./decisionQueue";
 import { serverEnvironment } from "./server";
 import { environmentSession, sessionHasScope } from "./session";
 import { environmentThreadShells } from "./threads";
-
-export const teamEnvironment = createTeamEnvironmentAtoms(
-  connectionAtomRuntime,
-  companyBrainEnvironment,
-  environmentThreadShells.environmentThreadsAtom,
-);
 
 /** A company as one machine has it. */
 export interface TeamPlace {
@@ -43,54 +33,15 @@ export const pendingDecisionsAtom = Atom.family((environmentId: EnvironmentId) =
   ).pipe(Atom.withEquality(Equal.equals)),
 );
 
-const placeTeamAtom = Atom.family((key: string) => {
-  const [environmentId, projectId] = JSON.parse(key) as [EnvironmentId, ProjectId];
-  return Atom.make((get): ReadonlyArray<TeamMember> => {
-    const session = get(environmentSession.sessionStateAtom(environmentId));
-    if (sessionDeniesScope(session, AuthFilesystemReadScope)) return [];
-    const records = sessionHasScope(session, AuthFilesystemReadScope)
-      ? (AsyncResult.getOrElse(
-          get(
-            companyBrainEnvironment.records({
-              environmentId,
-              input: { projectId, collection: TEAM },
-            }),
-          ),
-          () => null,
-        )?.records ?? null)
-      : null;
-    const threads = get(environmentThreadShells.quietThreadShellsAtom);
-    // The rest is only worth asking a machine for once somebody works there.
-    const isEmpty =
-      records === null
-        ? !threads.some(
-            (thread) =>
-              thread.bot != null &&
-              thread.environmentId === environmentId &&
-              thread.projectId === projectId,
-          )
-        : records.length === 0;
-    if (isEmpty) return [];
-    const requests = new Map<ThreadId, number>();
-    for (const { sourceThreadId } of get(pendingDecisionsAtom(environmentId))) {
-      if (sourceThreadId !== null) {
-        requests.set(sourceThreadId, (requests.get(sourceThreadId) ?? 0) + 1);
-      }
-    }
-    return teamOf({
-      environmentId,
-      projectId,
-      records,
-      threads,
-      tasks:
-        AsyncResult.getOrElse(
-          get(serverEnvironment.scheduledTasksLive({ environmentId, input: {} })),
-          () => null,
-        )?.tasks ?? [],
-      requestsIn: (threadId) => requests.get(threadId) ?? 0,
-    });
-  }).pipe(Atom.withLabel(`web-team:${key}`));
-});
+const { teamEnvironment, hasEmployeeWorkAtom, placeTeamAtom, coverageAtom } = createTeamRoster(
+  connectionAtomRuntime,
+  environmentThreadShells,
+  environmentSession,
+  serverEnvironment,
+  companyBrainEnvironment,
+  pendingDecisionsAtom,
+  connectorEnvironment,
+);
 
 /** The AI employees of these companies. One whose company is on two machines shows where they work. */
 export const teamAtom = Atom.family((key: string) => {
@@ -110,13 +61,20 @@ export const teamAtom = Atom.family((key: string) => {
   );
 });
 
-/** Keeps its set while the same chats are in it, so the thread list can depend on it. */
+/**
+ * The chats people reach through the team instead of the thread list. Keeps its set while the same
+ * chats are in it, so that list can depend on it.
+ */
 export const teamChatKeysAtom = Atom.family((key: string) =>
   Atom.make(
     (get): ReadonlySet<string> =>
       new Set(
-        get(teamAtom(key)).flatMap(({ chat }) =>
-          chat === null ? [] : [scopedThreadKey(scopeThreadRef(chat.environmentId, chat.id))],
+        get(teamAtom(key)).flatMap(({ chat, errands }) =>
+          [chat, ...errands].flatMap((thread) =>
+            thread !== null && (thread === chat || isEmployeeWorkChatId(thread.id))
+              ? [scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))]
+              : [],
+          ),
         ),
       ),
   ).pipe(
@@ -132,3 +90,4 @@ export const teamKey = (companies: ReadonlyArray<ReadonlyArray<TeamPlace>>): str
       places.map(({ environmentId, projectId }) => ({ environmentId, projectId })),
     ),
   );
+export { teamEnvironment, hasEmployeeWorkAtom, coverageAtom };

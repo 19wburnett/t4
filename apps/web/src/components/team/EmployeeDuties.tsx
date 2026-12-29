@@ -44,7 +44,7 @@ export function EmployeeDuties(props: {
     >
       {employee.duties.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          <T>None. They work when you write to them.</T>
+          <T>None. Work they start at a set time shows up here.</T>
         </p>
       ) : (
         <ul className="flex flex-col gap-0.5">

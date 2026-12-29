@@ -1,3 +1,9 @@
+import { useConnectedEnvironmentIds } from "~/state/environments";
+import { teamMeshEnvironment } from "~/state/teamMesh";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { Button } from "../ui/button";
+import { CheckIcon, InboxIcon } from "lucide-react";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { RelativeTime } from "~/components/RelativeTime";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -30,6 +36,7 @@ import { groupNeedsYou } from "./needsYou.logic";
 
 export function NeedsYouPage() {
   const gt = useGT();
+  const connected = useConnectedEnvironmentIds();
   const threads = useVisibleThreadShells();
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById);
   const withoutCards = useAtomValue(withoutCardsAtom);
@@ -70,8 +77,20 @@ export function NeedsYouPage() {
       <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
         <WorkspacePageContainer width="expanded">
           <LiveDecisionQueueSection />
+          {connected.map((environmentId) => (
+            <ThreadInboxSection
+              key={environmentId}
+              environmentId={environmentId}
+              onOpenThreadId={(threadId) =>
+                void navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+                })
+              }
+            />
+          ))}
           {sections.length === 0 ? (
-            <Empty>
+            <Empty className="[[data-sent-threads]~&]:hidden">
               <EmptyHeader>
                 <EmptyTitle>
                   <T>No threads need you</T>
@@ -225,6 +244,71 @@ function CompanyDraftsList({
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function ThreadInboxSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly onOpenThreadId: (threadId: ThreadId) => void;
+}) {
+  const inboxResult = useAtomValue(
+    teamMeshEnvironment.threadInbox({
+      environmentId: props.environmentId,
+      input: {},
+    }),
+  );
+  const resolveItem = useAtomCommand(teamMeshEnvironment.resolveThreadInbox, {
+    label: "resolve sent thread",
+  });
+  const items = AsyncResult.getOrElse(inboxResult, () => null)?.items ?? [];
+  if (items.length === 0) return null;
+
+  return (
+    <section
+      data-sent-threads
+      className="flex flex-col gap-2 rounded-lg border border-border/70 bg-card/70 p-3"
+    >
+      <div className="flex items-center gap-1.5 text-sm font-medium">
+        <InboxIcon className="size-4" aria-hidden />
+        <T>
+          Sent to you (<Var>{items.length}</Var>)
+        </T>
+      </div>
+      <div className="flex flex-col gap-2">
+        {items.map((item) => (
+          <div
+            key={item.id}
+            className="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-background px-3 py-2 text-xs"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium">{item.threadTitle}</div>
+              <div className="text-muted-foreground">
+                <T>
+                  From <Var>{item.fromName}</Var>
+                </T>
+                {item.note ? ` · ${item.note}` : ""}
+              </div>
+            </div>
+            <Button size="xs" onClick={() => props.onOpenThreadId(item.threadId)}>
+              <T>Open & co-prompt</T>
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() =>
+                void resolveItem({
+                  environmentId: props.environmentId,
+                  input: { inboxId: item.id },
+                })
+              }
+            >
+              <CheckIcon aria-hidden />
+              <T>Done</T>
+            </Button>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

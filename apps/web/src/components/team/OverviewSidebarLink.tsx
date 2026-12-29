@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { T } from "gt-react";
-import { RadioIcon } from "lucide-react";
+import { LayoutDashboardIcon } from "lucide-react";
 
 import {
   SidebarGroup,
@@ -10,8 +10,8 @@ import {
   useSidebar,
 } from "../ui/sidebar";
 
-/** Opens Mission Control: live team presence, machine mesh, active runs, and inbox. */
-export function MissionControlSidebarLink(props: { readonly pathname: string }) {
+/** Opens the company at a glance. */
+export function OverviewSidebarLink(props: { readonly pathname: string }) {
   const { isMobile, setOpenMobile } = useSidebar();
   return (
     <SidebarGroup>
@@ -24,9 +24,9 @@ export function MissionControlSidebarLink(props: { readonly pathname: string }) 
               if (isMobile) setOpenMobile(false);
             }}
           >
-            <RadioIcon aria-hidden />
+            <LayoutDashboardIcon aria-hidden />
             <span>
-              <T>Mission Control</T>
+              <T>Overview</T>
             </span>
           </SidebarMenuButton>
         </SidebarMenuItem>

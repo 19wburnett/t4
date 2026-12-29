@@ -11,7 +11,17 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { presentThreadShell } from "./models.ts";
 import { v2Project, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { TEAM, teamOf } from "./team.ts";
+import { DEFAULT_WORKDAY } from "@t3tools/contracts/team";
+import { mSource } from "gt-i18n";
+import {
+  TEAM,
+  teamOf,
+  teamOverview,
+  monthlyPerformance,
+  performanceTrend,
+  performanceEdit,
+  performanceDraft,
+} from "./team.ts";
 
 const environmentId = EnvironmentId.make("machine");
 const projectId = v2Project.id;
@@ -195,6 +205,62 @@ describe("teamOf", () => {
       chat: { id: replacement.id },
       errands: [{ id: "asked" }],
       duties: [{ id: "task-3" }, { id: "task-4" }],
+    });
+  });
+});
+
+describe("company overview", () => {
+  it("keeps unreported targets separate from zero and respects upper limits", () => {
+    const team = teamOf({
+      environmentId,
+      projectId,
+      records: [record()],
+      threads: [],
+      tasks: [],
+      requestsIn: () => 0,
+      boards: [
+        {
+          employeeId: record().id,
+          work: [],
+          workday: DEFAULT_WORKDAY,
+          roundsToday: 0,
+          kpis: [
+            { name: "Errors", target: 0, value: 0, better: "lower", note: null, per: "day" },
+            { name: "Calls", target: 3, value: 0, note: null, per: "week" },
+            { name: "Deals", target: 3, value: null, note: null, per: "week" },
+          ],
+        },
+      ],
+    });
+    const summary = teamOverview(team, mSource);
+    expect(summary.stats.slice(0, 2)).toMatchObject([
+      { count: 1, total: 2 },
+      { count: 2, total: 3 },
+    ]);
+    expect(summary.refinements.map((x) => x.issue)).toEqual(["Review · Calls"]);
+  });
+  it("keeps losses, skips missing months and never invents ratios or sums duplicate records", () => {
+    const months = monthlyPerformance([
+      record({ month: "2026-01", revenue: 0, costs: 70, outcomes: 0 }),
+      record({ month: "2026-01", revenue: 10, costs: 5 }),
+      record({ month: "2026-03", revenue: 100, costs: 25, outcomes: 2, accepted: 8, reworked: 2 }),
+    ]);
+    expect(months).toMatchObject([
+      { profit: -70, margin: null, costPerOutcome: null, quality: null },
+      { profit: 75, margin: 0.75, costPerOutcome: 12.5, quality: 0.8 },
+    ]);
+    expect(performanceTrend(months, months[1], "revenue", "en")).toEqual({
+      line: null,
+      change: null,
+    });
+    const draft = performanceDraft("2026-03", months[1]!.record);
+    expect(performanceEdit(draft, months, undefined, mSource).input).toBeNull();
+    expect(
+      performanceEdit({ ...draft, accepted: "" }, months, months[1], mSource).input,
+    ).toBeNull();
+    expect(performanceEdit(draft, months, months[1], mSource).input?.set).toMatchObject({
+      revenue: 100,
+      costs: 25,
     });
   });
 });

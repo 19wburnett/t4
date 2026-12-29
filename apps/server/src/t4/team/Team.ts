@@ -1,4 +1,10 @@
-import { CommandId, MessageId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  IsoDateTime,
+  MessageId,
+  type ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   CompanyBrainCollectionId,
   type CompanyBrainError,
@@ -18,7 +24,9 @@ import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import {
   type EmployeeDuty,
   type TeamAddDutyInput,
+  type TeamBoard,
   type TeamChat,
+  type TeamDesignInput,
   type TeamEmployeeInput,
   TeamError,
   type TeamFailure,
@@ -27,11 +35,16 @@ import {
   type TeamOpenChatInput,
   type TeamSetPausedInput,
   type TeamUpdateInput,
+  type TeamWorkChange,
 } from "@t3tools/contracts/team";
 import {
   changeMemory,
+  designChatId,
   employeeChatId,
   employeePolicyPlace,
+  employeeWorkChatId,
+  isTeamLead,
+  LEAD_FIELD,
   PAUSED_FIELD,
   pausedDuties,
   readEmployeeFile,
@@ -58,6 +71,7 @@ import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService
 import * as ServerSettings from "../../serverSettings.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
+import * as TeamWork from "./TeamWork.ts";
 import { type EmployeeRef, employeesBehind, isSameEmployee } from "./whoseWork.ts";
 
 const TEAM = CompanyBrainCollectionId.make(TEAM_COLLECTION);
@@ -65,6 +79,14 @@ const TEAM_LABEL = "Team";
 const TEAM_DESCRIPTION =
   "The company's AI employees. Each file is one of them: their job, what they remember, and their log.";
 const MAX_CHAT_GENERATIONS = 50;
+/** Snoozed for good: their owner hears from their own chat, not after every round of work. */
+const NEVER = IsoDateTime.make("2999-01-01T00:00:00.000Z");
+
+/** The chats an employee has: the one people talk to them in, and the one they work in. */
+export interface EmployeeDesk {
+  readonly chat: OrchestrationV2ThreadShell | null;
+  readonly work: OrchestrationV2ThreadShell | null;
+}
 
 /** Who asked for the hire: the owner in the app, or an agent for them. */
 export interface TeamAuthor {
@@ -84,12 +106,26 @@ export class Team extends Context.Service<
       input: TeamHireInput,
       author?: TeamAuthor,
     ) => Effect.Effect<TeamHireResult, TeamError>;
+    /** Starts a chat in which an agent designs an employee with the owner. */
+    readonly design: (input: TeamDesignInput) => Effect.Effect<TeamChat, TeamError>;
     /** Their chat, opened again if it was archived or started anew if there is none. */
     readonly openChat: (input: TeamOpenChatInput) => Effect.Effect<TeamChat, TeamError>;
     /** Their chat as it is, or null while they have none. */
     readonly findChat: (
       input: TeamEmployeeInput,
     ) => Effect.Effect<OrchestrationV2ThreadShell | null, TeamError>;
+    /** Everyone's numbers and lists. */
+    readonly board: (projectId: ProjectId) => Effect.Effect<TeamBoard, TeamError>;
+    /** What they do with an item themselves. A question goes to whoever leads the team first. */
+    readonly changeItem: (
+      item: TeamWork.WorkItem,
+      change: TeamWork.WorkChange,
+    ) => Effect.Effect<TeamWork.WorkItem, TeamError>;
+    readonly desk: (input: TeamEmployeeInput) => Effect.Effect<EmployeeDesk, TeamError>;
+    /** Sends them to work on their own, in the chat they have for that, with a fresh session. */
+    readonly startRound: (
+      input: TeamEmployeeInput & { readonly messageId: MessageId; readonly text: string },
+    ) => Effect.Effect<void, TeamError>;
     readonly update: (input: TeamUpdateInput) => Effect.Effect<CompanyBrainRecord, TeamError>;
     readonly addDuty: (input: TeamAddDutyInput) => Effect.Effect<void, TeamError>;
     /** Stops their duties until they are started again. Their chat still answers. */
@@ -106,6 +142,22 @@ const brainFailure = (error: CompanyBrainError) =>
     ? failure("unknown_employee", "There is no employee like that here.")
     : failure("storage", error.message);
 
+const BUSY: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
+  "preparing",
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+]);
+
+/** Whether something still goes on in a chat, also after its last message. */
+export const isBusy = (chat: OrchestrationV2ThreadShell) =>
+  chat.activeRunId !== null ||
+  // A request T4 keeps waits for its owner for days. The rest of their work goes on.
+  (BUSY.has(chat.status) && chat.pendingRuntimeRequest?.kind !== "dynamic_tool_call") ||
+  (chat.runningSubagentCount ?? 0) > 0 ||
+  (chat.pendingBackgroundTasks?.length ?? 0) > 0;
+
 const make = Effect.gen(function* () {
   const brain = yield* CompanyBrain.CompanyBrain;
   const projects = yield* ProjectService.ProjectService;
@@ -115,6 +167,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const policy = yield* PolicyKernelService.PolicyKernelService;
   const notices = yield* ThreadNotices.ThreadNotices;
+  const work = yield* TeamWork.TeamWork;
   const random = yield* SecureRandom.SecureRandom;
   // Reading a file, changing it and saving it back must not interleave with another change.
   const edits = yield* Semaphore.make(1);
@@ -167,6 +220,22 @@ const make = Effect.gen(function* () {
       chat = shell.deletedAt === null ? shell : null;
     }
     return yield* failure("chat", "This employee's chat was replaced too often to start another.");
+  });
+
+  const findWorkChat = Effect.fn("Team.findWorkChat")(function* (chatId: ThreadId) {
+    for (let generation = 1; generation <= MAX_CHAT_GENERATIONS; generation++) {
+      const id = ThreadId.make(employeeWorkChatId(chatId, generation));
+      const shell = yield* threads
+        .getThreadShell(id)
+        .pipe(Effect.catch(storage("Could not read the employee's chat.")));
+      if (shell === null || shell.deletedAt === null) return { work: shell, id };
+    }
+    return yield* failure("chat", "This employee's chat was replaced too often to start another.");
+  });
+
+  const desk = Effect.fn("Team.desk")(function* ({ projectId, employeeId }: TeamEmployeeInput) {
+    const { chat } = yield* findChat((yield* companyOf(projectId)).id, employeeId);
+    return { chat, work: chat === null ? null : (yield* findWorkChat(chat.id)).work };
   });
 
   const dispatch = Effect.fn("Team.dispatch")(function* (
@@ -280,6 +349,81 @@ const make = Effect.gen(function* () {
     return task;
   });
 
+  const beginRound = Effect.fn("Team.beginRound")(function* ({
+    projectId,
+    employeeId,
+    messageId,
+    text,
+  }: Parameters<Team["Service"]["startRound"]>[0]) {
+    const company = yield* companyOf(projectId);
+    const employee = yield* readEmployee(company.id, employeeId);
+    if (pausedDuties(employee.fields) !== null) {
+      return yield* failure("chat", `${employee.title} is paused.`);
+    }
+    const { chat } = yield* findChat(company.id, employeeId);
+    if (chat === null) return yield* failure("chat", "They have no chat yet.");
+    const { work: workChat, id: threadId } = yield* findWorkChat(chat.id);
+    const commandId = yield* newCommandId;
+    const notStarted = chatFailure(`Could not start ${employee.title}'s next round.`);
+    if (workChat !== null) {
+      if (workChat.archivedAt !== null) {
+        yield* dispatch(
+          (id) => ({ type: "thread.unarchive", commandId: id, threadId }),
+          "Could not take the chat out of the archive.",
+        );
+      }
+      yield* threads
+        .sendToThread({
+          projectId: workChat.projectId,
+          commandId,
+          threadId,
+          messageId,
+          text,
+          attachments: [],
+          // They work on what they talk on, so moving them to another provider moves both.
+          modelSelection: chat.modelSelection,
+          mode: "queue",
+          freshContext: true,
+          createdBy: "agent",
+          creationSource: "server",
+        })
+        .pipe(Effect.catch(notStarted));
+      return;
+    }
+    yield* launches
+      .launch({
+        commandId,
+        threadId,
+        projectId: chat.projectId,
+        title: `${employee.title} at work`,
+        titleRenamed: true,
+        modelSelection: chat.modelSelection,
+        runtimeMode: chat.runtimeMode,
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        ...(chat.attachedCodebaseProjectId == null
+          ? {}
+          : { attachedCodebaseProjectId: chat.attachedCodebaseProjectId }),
+        initialMessage: { messageId, text, attachments: [] },
+        createdBy: "agent",
+        creationSource: "server",
+        launchedFrom: { threadId: chat.id },
+        bot: employee.id,
+      })
+      .pipe(Effect.catch(notStarted));
+    yield* dispatch(
+      (id) => ({ type: "thread.auto-settle.set", commandId: id, threadId, enabled: false }),
+      "Could not keep the chat.",
+    ).pipe(Effect.ignore);
+    yield* dispatch(
+      (id) => ({ type: "thread.snooze", commandId: id, threadId, snoozedUntil: NEVER }),
+      "Could not keep the chat quiet.",
+    ).pipe(Effect.ignore);
+  });
+
+  /** Not while someone pauses them or lets them go, or the round would go on after that. */
+  const startRound: Team["Service"]["startRound"] = (input) => edits.withPermit(beginRound(input));
+
   const chatsHere = { projects, threads };
 
   /** All that starts by itself for them: their duties, and what they scheduled anywhere else. */
@@ -304,6 +448,201 @@ const make = Effect.gen(function* () {
     tasks
       .setEnabled({ id: task.id, enabled })
       .pipe(Effect.catch(storage("Could not change the employee's duties.")));
+
+  /** A team has one lead. */
+  const handOverLead = Effect.fn("Team.handOverLead")(function* (
+    projectId: ProjectId,
+    leadId: CompanyBrainRecordId,
+  ) {
+    const { records } = yield* brain
+      .listRecords({ projectId, collection: TEAM })
+      .pipe(Effect.mapError(brainFailure));
+    yield* Effect.forEach(
+      records.filter(({ id, fields }) => id !== leadId && isTeamLead(fields)),
+      ({ id }) =>
+        brain
+          .saveRecord({ projectId, collection: TEAM, recordId: id, unset: [LEAD_FIELD] })
+          .pipe(Effect.mapError(brainFailure)),
+      { discard: true },
+    );
+  });
+
+  /**
+   * Asks a question on their list in their chat too, where it counts as waiting on every device, and
+   * ends that once it is answered. `at` names the same turn both times.
+   */
+  const showQuestion = Effect.fn("Team.showQuestion")(
+    function* (item: TeamWork.WorkItem, answered?: TeamWork.WorkItem) {
+      const { employee, id, title, note } = item;
+      const { chat } = yield* findChat(employee.companyId, employee.id);
+      if (chat === null) return;
+      const about = {
+        threadId: chat.id,
+        key: `work:${id}`,
+        at: DateTime.makeUnsafe(item.updatedAt),
+      };
+      yield* notices.post(
+        answered === undefined
+          ? {
+              ...about,
+              title: "Needs you",
+              message: `${title}: ${note ?? ""}`,
+              level: "warning",
+              action: {
+                _tag: "answer",
+                projectId: employee.companyId,
+                employeeId: employee.id,
+                itemId: id,
+              },
+            }
+          : {
+              ...about,
+              title: "Answered",
+              message: `${title}: ${answered.state === "dropped" ? "taken off the list" : (answered.note ?? "")}`,
+              level: "info",
+            },
+      );
+    },
+    (effect) => Effect.ignore(effect),
+  );
+
+  /** Every change to an item goes through here, so its question never stays open in the chat. */
+  const changeAndShow = Effect.fn("Team.changeAndShow")(function* (
+    item: TeamWork.WorkItem,
+    change: TeamWork.WorkChange,
+  ) {
+    const next = yield* work.change(item, change);
+    // Said again, a question must not be asked again.
+    if (next.state === item.state && next.note === item.note && next.title === item.title) {
+      return next;
+    }
+    if (item.state === "needs_owner") yield* showQuestion(item, next);
+    if (next.state === "needs_owner") yield* showQuestion(next);
+    return next;
+  });
+
+  const changeItem: Team["Service"]["changeItem"] = Effect.fn("Team.changeItem")(
+    function* (item, change) {
+      const { companyId, id: employeeId } = item.employee;
+      const { state, note = "" } = change;
+      // A question and its answer are the same work, so what led to one led to the other.
+      const outside = item.outside || change.outside === true;
+      if (
+        item.askedBy !== null &&
+        (state === "done" || state === "needs_owner" || state === "dropped")
+      ) {
+        const { title: name } = yield* readEmployee(companyId, employeeId);
+        yield* work.find(companyId, item.askedBy).pipe(
+          Effect.flatMap((asked) =>
+            // Answered or finished some other way since.
+            asked.state !== "waiting"
+              ? Effect.void
+              : state === "needs_owner"
+                ? changeAndShow(asked, { state, note, outside })
+                : changeAndShow(asked, {
+                    state: "now",
+                    note: `${name} answered: ${note || "Decide without me."}`,
+                    outside,
+                  }),
+          ),
+          Effect.catchIf(
+            ({ reason }) => reason === "invalid_input",
+            () => Effect.void,
+          ),
+        );
+        return yield* changeAndShow(item, {
+          ...change,
+          ...(state === "needs_owner"
+            ? { state: "done", note: `Passed on to the owner: ${note}` }
+            : {}),
+        });
+      }
+      if (state !== "needs_owner") return yield* changeAndShow(item, change);
+      const { records } = yield* brain
+        .listRecords({ projectId: companyId, collection: TEAM })
+        .pipe(Effect.mapError(brainFailure));
+      const lead = records.find(
+        ({ id, fields }) =>
+          id !== employeeId && isTeamLead(fields) && pausedDuties(fields) === null,
+      );
+      const question = yield* work.questionAbout(item);
+      const isOpen = question !== null && question.state !== "done" && question.state !== "dropped";
+      // Asked once is enough: whoever leads has had their say, and a second round of it helps nobody.
+      if (lead === undefined || item.state === "needs_owner" || (question !== null && !isOpen)) {
+        return yield* changeAndShow(item, change);
+      }
+      if (isOpen) {
+        yield* changeAndShow(question, { note, outside });
+        return yield* changeAndShow(item, {
+          ...change,
+          state: "waiting",
+          note: `Asked ${lead.title}: ${note}`.slice(0, 1_000),
+        });
+      }
+      const name = records.find(({ id }) => id === employeeId)?.title ?? employeeId;
+      yield* work.add(
+        { companyId, id: lead.id },
+        {
+          title: `${name} asks about: ${item.title}`.slice(0, 200),
+          note,
+          from: "teammate",
+          askedBy: item.id,
+          outside,
+        },
+      );
+      // If nobody answers within a day, it comes back to them.
+      const tomorrow = DateTime.add(yield* DateTime.now, { days: 1 });
+      return yield* changeAndShow(item, {
+        ...change,
+        state: "waiting",
+        note: `Asked ${lead.title}: ${note}`.slice(0, 1_000),
+        dueAt: DateTime.formatIso(tomorrow),
+      });
+    },
+  );
+
+  /** What the owner does with something on an employee's list. */
+  const changeWork = Effect.fn("Team.changeWork")(function* (
+    employee: EmployeeRef,
+    change: TeamWorkChange,
+  ) {
+    if (change._tag === "add") {
+      yield* work.add(employee, { title: change.title, note: change.note, from: "owner" });
+      return;
+    }
+    const item = yield* work.find(employee.companyId, change.id);
+    if (!isSameEmployee(item.employee, employee)) {
+      return yield* failure("invalid_input", "This is on someone else's list.");
+    }
+    if (item.state === "done" || item.state === "dropped") {
+      // Another device, or they themselves, were faster.
+      return yield* failure("invalid_input", `"${item.title}" is off the list already.`);
+    }
+    if (change._tag === "answer") {
+      yield* changeAndShow(item, {
+        state: "now",
+        note: [item.note, `The owner answered: ${change.note}`]
+          .filter((line) => line !== null)
+          .join("\n")
+          .slice(-1_000),
+      });
+      return;
+    }
+    yield* changeAndShow(item, { state: "dropped" });
+    if (item.askedBy === null) return;
+    yield* work.find(employee.companyId, item.askedBy).pipe(
+      Effect.flatMap((asked) =>
+        asked.state !== "waiting"
+          ? Effect.void
+          : changeAndShow(asked, {
+              state: "now",
+              note: "The owner dropped the question. Decide without it.",
+              outside: item.outside,
+            }),
+      ),
+      Effect.ignore,
+    );
+  });
 
   const hire: Team["Service"]["hire"] = Effect.fn("Team.hire")(function* (input, author = OWNER) {
     const company = yield* companyOf(input.projectId);
@@ -331,6 +670,7 @@ const make = Effect.gen(function* () {
           role: input.role,
           provider: input.modelSelection.instanceId,
           model: input.modelSelection.model,
+          ...(input.lead === true ? { [LEAD_FIELD]: true } : {}),
         },
         body: writeEmployeeFile("", { job: input.job }),
       })
@@ -343,7 +683,7 @@ const make = Effect.gen(function* () {
       threadId,
       modelSelection: input.modelSelection,
       worksOnCode: input.worksOnCode === true,
-      hello: `Welcome to the team! Your role here is ${input.role}. Say hello in two or three sentences: how you'll do this job, and the one thing you most need from me to start.`,
+      hello: `Welcome to the team! Your role here is ${input.role}. Look first at what the company has on record about this job, so you only ask me what nobody wrote down. Then say hello in a few sentences: what you are here to achieve, in your own words, what you do first, and the one thing you most need from me. Put your first steps on your list.`,
       author,
     }).pipe(
       // Someone hired without a chat would sit on the team and never answer.
@@ -353,6 +693,9 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignore),
       ),
     );
+    const person = { companyId: projectId, id: employee.id };
+    yield* work.changeSettings(person, input);
+    if (input.lead === true) yield* handOverLead(projectId, employee.id);
     const missingDuties: Array<string> = [];
     for (const duty of input.duties) {
       yield* scheduleDuty({
@@ -372,6 +715,44 @@ const make = Effect.gen(function* () {
     }
     return { employeeId: employee.id, threadId, missingDuties };
   }, Effect.uninterruptible);
+
+  const design: Team["Service"]["design"] = Effect.fn("Team.design")(function* ({
+    projectId,
+    wish,
+    modelSelection,
+  }) {
+    const company = yield* companyOf(projectId);
+    const commandId = yield* newCommandId;
+    const threadId = ThreadId.make(designChatId(yield* random.uuidV4().pipe(Effect.orDie)));
+    yield* launches
+      .launch({
+        commandId,
+        threadId,
+        projectId: company.id,
+        title: "New employee",
+        generateTitle: true,
+        modelSelection,
+        // Hiring needs it, and nobody is hired before the owner says yes in this chat.
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        workspaceStrategy: { type: "root" },
+        ...(company.codebaseProjectId == null
+          ? {}
+          : { attachedCodebaseProjectId: company.codebaseProjectId }),
+        initialMessage: {
+          messageId: MessageId.make(`${commandId}:wish`),
+          text: wish,
+          attachments: [],
+        },
+        ...OWNER,
+      })
+      .pipe(
+        Effect.catch(
+          chatFailure("Could not start the chat. Check that the provider is signed in."),
+        ),
+      );
+    return { threadId };
+  });
 
   const openChat: Team["Service"]["openChat"] = Effect.fn("Team.openChat")(function* ({
     projectId,
@@ -409,29 +790,41 @@ const make = Effect.gen(function* () {
 
   const update: Team["Service"]["update"] = Effect.fn("Team.update")(function* (input) {
     const { id: projectId } = yield* companyOf(input.projectId);
-    const saved = yield* edits.withPermit(
+    const { saved, instructionsChanged } = yield* edits.withPermit(
       Effect.gen(function* () {
         const employee = yield* readEmployee(projectId, input.employeeId);
-        const { memory } = readEmployeeFile(employee.body);
+        const { memory, job } = readEmployeeFile(employee.body);
         const changed = changeMemory(memory, input);
         if (changed._tag === "refused") {
           return yield* failure("invalid_input", changed.reason);
         }
-        return yield* brain
+        const saved = yield* brain
           .saveRecord({
             projectId,
             collection: TEAM,
             recordId: input.employeeId,
             ...(input.name === undefined ? {} : { title: input.name }),
-            ...(input.role === undefined ? {} : { set: { role: input.role } }),
+            set: {
+              ...(input.role === undefined ? {} : { role: input.role }),
+              ...(input.lead === true ? { [LEAD_FIELD]: true } : {}),
+            },
+            ...(input.lead === false ? { unset: [LEAD_FIELD] } : {}),
             body: writeEmployeeFile(employee.body, {
               memory: changed.memory,
               ...(input.job === undefined ? {} : { job: input.job }),
             }),
           })
           .pipe(Effect.mapError(brainFailure));
+        return {
+          saved,
+          instructionsChanged: input.job !== undefined && readEmployeeFile(saved.body).job !== job,
+        };
       }),
     );
+    const person = { companyId: projectId, id: input.employeeId };
+    if (input.lead === true) yield* handOverLead(projectId, input.employeeId);
+    yield* work.changeSettings(person, { ...input, instructionsChanged });
+    if (input.work !== undefined) yield* changeWork(person, input.work);
     if (input.name !== undefined) {
       const { chat } = yield* findChat(projectId, input.employeeId);
       const title = input.name;
@@ -507,6 +900,19 @@ const make = Effect.gen(function* () {
             },
           });
           yield* Effect.forEach(running, (task) => setEnabled(task, false), { discard: true });
+          // Someone on a break does not finish the round T4 started for them either.
+          const { work: workChat } = yield* desk({ projectId, employeeId });
+          if (workChat !== null && isBusy(workChat)) {
+            yield* dispatch(
+              (commandId) => ({
+                type: "thread.stop",
+                commandId,
+                threadId: workChat.id,
+                reason: `${employee.title} was paused.`,
+              }),
+              "Could not stop what they are working on.",
+            );
+          }
           return;
         }
         if (before === null) return;
@@ -589,63 +995,83 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const letGo: Team["Service"]["letGo"] = Effect.fn("Team.letGo")(function* ({
-    projectId: anyProjectId,
-    employeeId,
-  }) {
-    const { id: projectId } = yield* companyOf(anyProjectId);
-    const employee = yield* readEmployee(projectId, employeeId);
-    const person = { companyId: projectId, id: employeeId };
-    const { chat } = yield* findChat(projectId, employeeId);
-    const reason = `${employee.title} was let go.`;
-    const notStopped = chatFailure(`Could not stop what ${employee.title} is working on.`);
-    // First, because it is what can be refused, and then nothing else has changed yet.
-    if (chat !== null && chat.archivedAt === null) {
-      yield* stopTasks(chat.id, reason).pipe(Effect.catch(notStopped));
-      yield* dispatch(
-        (commandId) => ({ type: "thread.archive", commandId, threadId: chat.id }),
-        `Could not archive the chat with ${employee.title}.`,
+  const letGo: Team["Service"]["letGo"] = Effect.fn("Team.letGo")(
+    function* ({ projectId: anyProjectId, employeeId }) {
+      const { id: projectId } = yield* companyOf(anyProjectId);
+      const employee = yield* readEmployee(projectId, employeeId);
+      const person = { companyId: projectId, id: employeeId };
+      const { chat, work: workChat } = yield* desk({ projectId, employeeId });
+      const reason = `${employee.title} was let go.`;
+      const notStopped = chatFailure(`Could not stop what ${employee.title} is working on.`);
+      // First, because it is what can be refused, and then nothing else has changed yet.
+      if (chat !== null && chat.archivedAt === null) {
+        yield* stopTasks(chat.id, reason).pipe(Effect.catch(notStopped));
+        yield* dispatch(
+          (commandId) => ({ type: "thread.archive", commandId, threadId: chat.id }),
+          `Could not archive the chat with ${employee.title}.`,
+        );
+      }
+      if (workChat !== null && workChat.archivedAt === null) {
+        yield* stopTasks(workChat.id, reason).pipe(Effect.catch(notStopped));
+        yield* dispatch(
+          (commandId) => ({ type: "thread.archive", commandId, threadId: workChat.id }),
+          `Could not archive ${employee.title}'s work.`,
+        );
+      }
+      yield* Effect.forEach(
+        yield* dutiesOf(person),
+        ({ id }) =>
+          tasks
+            .delete({ id })
+            .pipe(Effect.catch(storage(`Could not end ${employee.title}'s duties.`))),
+        { discard: true },
       );
-    }
-    yield* Effect.forEach(
-      yield* dutiesOf(person),
-      ({ id }) =>
-        tasks
-          .delete({ id })
-          .pipe(Effect.catch(storage(`Could not end ${employee.title}'s duties.`))),
-      { discard: true },
-    );
-    yield* stopElsewhere(person, reason).pipe(Effect.catch(notStopped));
-    yield* withdrawRequests(person, employee.title).pipe(
-      Effect.catch(storage(`Could not withdraw what ${employee.title} still asked for.`)),
-    );
-    // Limits are for the person, not for whoever gets the name next. The strictest rule wins, so
-    // the loosest one leaves only the company's. Revoking would switch the service off instead.
-    const place = employeePolicyPlace(projectId, employeeId);
-    yield* policy.listPolicies().pipe(
-      Effect.flatMap((rules) =>
-        Effect.forEach(
-          rules.filter(({ companyId }) => companyId === place),
-          ({ id, scope, companyId, targetKind, targetId }) =>
-            policy.setPolicy({ id, scope, companyId, targetKind, targetId, mode: "full-access" }),
-          { discard: true },
+      yield* stopElsewhere(person, reason).pipe(Effect.catch(notStopped));
+      yield* withdrawRequests(person, employee.title).pipe(
+        Effect.catch(storage(`Could not withdraw what ${employee.title} still asked for.`)),
+      );
+      // Limits are for the person, not for whoever gets the name next. The strictest rule wins, so
+      // the loosest one leaves only the company's. Revoking would switch the service off instead.
+      const place = employeePolicyPlace(projectId, employeeId);
+      yield* policy.listPolicies().pipe(
+        Effect.flatMap((rules) =>
+          Effect.forEach(
+            rules.filter(({ companyId }) => companyId === place),
+            ({ id, scope, companyId, targetKind, targetId }) =>
+              policy.setPolicy({ id, scope, companyId, targetKind, targetId, mode: "full-access" }),
+            { discard: true },
+          ),
         ),
-      ),
-      Effect.catch(storage(`Could not remove ${employee.title}'s limits.`)),
-    );
-    yield* edits.withPermit(
-      brain
+        Effect.catch(storage(`Could not remove ${employee.title}'s limits.`)),
+      );
+      yield* work.remove(person);
+      yield* brain
         .deleteRecord({ projectId, collection: TEAM, recordId: employeeId })
-        .pipe(Effect.mapError(brainFailure)),
-    );
-  }, Effect.uninterruptible);
+        .pipe(Effect.mapError(brainFailure));
+    },
+    (effect) => edits.withPermit(effect),
+    Effect.uninterruptible,
+  );
 
   return Team.of({
     hire,
+    design,
     openChat,
     findChat: Effect.fn("Team.chatOf")(function* ({ projectId, employeeId }) {
       return (yield* findChat((yield* companyOf(projectId)).id, employeeId)).chat;
     }),
+    board: Effect.fn("Team.board")(function* (anyProjectId) {
+      const { id: companyId } = yield* companyOf(anyProjectId);
+      const { records } = yield* brain
+        .listRecords({ projectId: companyId, collection: TEAM })
+        .pipe(Effect.mapError(brainFailure));
+      return {
+        employees: yield* Effect.forEach(records, ({ id }) => work.board({ companyId, id })),
+      };
+    }),
+    changeItem,
+    desk,
+    startRound,
     update,
     addDuty,
     setPaused,
