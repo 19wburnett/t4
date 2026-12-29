@@ -30,7 +30,7 @@ the same business. Use the least access each provider supports.
   },
   "stripe": "restricted-key",
   "mercury": "read-only-token",
-  "vercel": { "teamId": "team-id", "token": "billing-token" },
+  "vercelProject": { "teamId": "team-id", "projectId": "prj_example", "token": "billing-token" },
   "supabase": { "slug": "organization-slug", "token": "management-token" },
   "aws": { "profile": "billing-profile" },
   "googleCloud": {
@@ -39,6 +39,13 @@ the same business. Use the least access each provider supports.
   }
 }
 ```
+
+For a shared Vercel team, use `vercelProject` with the exact project ID.
+Only charges tagged to that project count. Shared fees and unallocated
+credits are excluded. To include a whole dedicated team, replace that entry
+with `"vercel": { "teamId": "team-id", "token": "billing-token" }`.
+Choose one scope. Supabase invoices cover the entire organization. Omit
+`supabase` when the company should only see one project's expenses.
 
 The server checks the current and previous calendar months at startup and
 every six hours using UTC month boundaries. Reopen **CEO** after a refresh.
@@ -51,7 +58,7 @@ also mean invalid configuration or duplicate monthly records.
 - [QuickBooks Online](https://developer.intuit.com/app/developer/qbo/docs/workflows/run-reports) supplies the accrual profit and loss report. Revenue includes other income. Costs equal revenue minus net income. These figures take precedence over manual entries. If the report fails, the view shows any manual totals with a **Manual** label or dashes. You can still edit outcomes and review counts.
 - [Stripe](https://docs.stripe.com/api/balance_transactions/list) needs read access to balance transactions. Net sales include refunds and dispute adjustments. Fees appear separately.
 - [Mercury](https://docs.mercury.com/reference/listtransactions) shows posted inflows and outflows, including transfers. Use a read-only token.
-- [Vercel](https://vercel.com/docs/rest-api/billing/list-focus-billing-charges) shows team billed charges. [Supabase](https://supabase.com/docs/reference/api/v2-list-organization-invoices) shows non-void invoice totals by invoice date. Grant access to the team's billing data and the organization's invoices respectively.
+- [Vercel](https://vercel.com/docs/rest-api/billing/list-focus-billing-charges) shows billed charges for the selected project or team. [Supabase](https://supabase.com/docs/reference/api/v2-list-organization-invoices) shows non-void invoice totals by invoice date. Grant access to the team's billing data and the organization's invoices respectively.
 - [AWS](https://docs.aws.amazon.com/cli/latest/reference/ce/get-cost-and-usage.html) uses monthly unblended costs. The server user needs the AWS CLI with a working profile and `ce:GetCostAndUsage`.
 - [Google Cloud](https://cloud.google.com/billing/docs/how-to/bq-examples) uses the BigQuery billing export by invoice month, including credits. The server user needs an authenticated `gcloud` CLI, permission to query the table and permission to create query jobs in its project. Each query has a 10 GB billing cap. Cloud billing queries can incur charges.
 

@@ -57,6 +57,21 @@ describe("monthly billing feeds", () => {
       ),
     ).toEqual({ cost: 0.01 });
     expect(
+      await Providers.vercel(
+        async () =>
+          [
+            { Tags: { ProjectId: "prj_selected" }, BilledCost: 5.25 },
+            { Tags: { ProjectId: "prj_selected" }, BilledCost: -0.25 },
+            { Tags: { ProjectId: "prj_other", ProjectName: "selected" }, BilledCost: 150 },
+            { Tags: {}, BilledCost: 20 },
+          ]
+            .map((charge) => JSON.stringify({ ...charge, BillingCurrency: "USD" }))
+            .join("\n"),
+        period,
+        { teamId: "t", projectId: "prj_selected", token: "sample" },
+      ),
+    ).toEqual({ cost: 5 });
+    expect(
       await Providers.supabase(
         async (url) => {
           const cursor = new URL(url).searchParams.get("page[offset]");

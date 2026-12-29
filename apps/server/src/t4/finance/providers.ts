@@ -15,6 +15,14 @@ export const Config = Schema.Struct({
   stripe: Schema.optionalKey(Required),
   mercury: Schema.optionalKey(Required),
   vercel: Schema.optionalKey(Schema.Struct({ teamId: identifier, token: Required })),
+  // Older servers ignore this entire entry. An optional filter on "vercel" would import the whole team on downgrade.
+  vercelProject: Schema.optionalKey(
+    Schema.Struct({
+      teamId: identifier,
+      projectId: Required.check(Schema.isPattern(/^prj_[A-Za-z0-9_-]+$/)),
+      token: Required,
+    }),
+  ),
   supabase: Schema.optionalKey(Schema.Struct({ slug: identifier, token: Required })),
   aws: Schema.optionalKey(Schema.Struct({ profile: identifier })),
   googleCloud: Schema.optionalKey(
@@ -192,7 +200,7 @@ export async function mercury(request: Request, period: Period, token: string) {
 export async function vercel(
   request: Request,
   period: Period,
-  account: NonNullable<Config["vercel"]>,
+  account: NonNullable<Config["vercel"] | Config["vercelProject"]>,
 ) {
   const query = new URLSearchParams({
     teamId: account.teamId,
@@ -206,6 +214,7 @@ export async function vercel(
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
     const charge = parse(line);
+    if ("projectId" in account && object(charge.Tags).ProjectId !== account.projectId) continue;
     usd(charge.BillingCurrency);
     total += number(charge.BilledCost);
   }

@@ -62,7 +62,10 @@ const make = Effect.gen(function* () {
     if (saved === null) return;
     let expected = saved;
     const config = yield* decode(saved);
-    const { projectId, quickbooks, stripe, mercury, aws, googleCloud, vercel, supabase } = config;
+    const { projectId, quickbooks, stripe, mercury, aws, googleCloud, supabase } = config;
+    if (config.vercel && config.vercelProject)
+      return yield* Effect.fail("Conflicting Vercel scopes");
+    const vercel = config.vercelProject ?? config.vercel;
     const project = yield* projects.getShell(projectId);
     if (
       Option.isNone(project) ||
