@@ -1,4 +1,4 @@
-import type { ServerLifecycleStreamEvent } from "@t3tools/contracts/server";
+import type { ServerLifecycleStreamEvent, ServerUpdateRefusal } from "@t3tools/contracts/server";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -23,6 +23,8 @@ export class ServerLifecycleEvents extends Context.Service<
     readonly publish: (event: LifecycleEventInput) => Effect.Effect<ServerLifecycleStreamEvent>;
     readonly snapshot: Effect.Effect<SnapshotState>;
     readonly stream: Stream.Stream<ServerLifecycleStreamEvent>;
+    /** Republishes ready, so a client that lost the update's own stream still learns it failed. */
+    readonly setUpdateFailure: (failure: ServerUpdateRefusal | undefined) => Effect.Effect<void>;
     /** Completes once the first ready event is published. */
     readonly awaitReady: Effect.Effect<void>;
   }
@@ -36,25 +38,38 @@ const make = Effect.gen(function* () {
     events: [],
   });
 
-  return {
-    publish: (event) =>
-      Ref.modify(state, (current) => {
-        const nextSequence = current.sequence + 1;
-        const nextEvent = {
-          ...event,
-          sequence: nextSequence,
-        } satisfies ServerLifecycleStreamEvent;
-        const nextEvents = [
-          nextEvent,
-          ...current.events.filter((entry) => entry.type !== nextEvent.type),
-        ];
-        return [nextEvent, { sequence: nextSequence, events: nextEvents }] as const;
-      }).pipe(
-        Effect.tap((event) => PubSub.publish(pubsub, event)),
-        Effect.tap((event) =>
-          event.type === "ready" ? Deferred.succeed(ready, undefined) : Effect.void,
-        ),
+  const publish: ServerLifecycleEvents["Service"]["publish"] = (event) =>
+    Ref.modify(state, (current) => {
+      const nextSequence = current.sequence + 1;
+      const nextEvent = {
+        ...event,
+        sequence: nextSequence,
+      } satisfies ServerLifecycleStreamEvent;
+      const nextEvents = [
+        nextEvent,
+        ...current.events.filter((entry) => entry.type !== nextEvent.type),
+      ];
+      return [nextEvent, { sequence: nextSequence, events: nextEvents }] as const;
+    }).pipe(
+      Effect.tap((event) => PubSub.publish(pubsub, event)),
+      Effect.tap((event) =>
+        event.type === "ready" ? Deferred.succeed(ready, undefined) : Effect.void,
       ),
+    );
+
+  return {
+    publish,
+    setUpdateFailure: Effect.fn("ServerLifecycleEvents.setUpdateFailure")(function* (failure) {
+      const current = (yield* Ref.get(state)).events.find((event) => event.type === "ready");
+      if (current === undefined) return;
+      const { updateFailure: previous, ...payload } = current.payload;
+      if (previous === undefined && failure === undefined) return;
+      yield* publish({
+        version: 1,
+        type: "ready",
+        payload: failure === undefined ? payload : { ...payload, updateFailure: failure },
+      });
+    }),
     snapshot: Ref.get(state),
     awaitReady: Deferred.await(ready),
     get stream() {

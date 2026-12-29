@@ -21,6 +21,7 @@ import {
   hydrateUsageSummary,
   isLegacyUpdateHandoffLoss,
   matchesServerUpdateReadyEvent,
+  matchesServerUpdateResumeEvent,
   mergeIncrementalDiagnosticsBuckets,
   nudgeReconnectDuringUpdateRestart,
   resolveServerUpdateProgressResult,
@@ -236,6 +237,31 @@ describe("server state projection", () => {
         status: "failed",
         reason: "The service launcher resumed without committing the requested server version.",
       });
+    }),
+  );
+
+  it.effect("fails an update whose progress stream was lost once the host reports it failed", () =>
+    Effect.gen(function* () {
+      const accepted = { targetVersion: "0.0.31", method: "boot-service" as const };
+      const ready = (targetVersion?: string) =>
+        ({
+          version: 1 as const,
+          sequence: 1,
+          type: "ready" as const,
+          payload: {
+            at: "2026-08-01T00:00:00.000Z",
+            environment: { serverVersion: "0.0.30" },
+            ...(targetVersion === undefined
+              ? {}
+              : { updateFailure: { targetVersion, reason: "launcher did not respond" } }),
+          },
+        }) as Parameters<typeof matchesServerUpdateReadyEvent>[1];
+
+      expect(matchesServerUpdateResumeEvent(accepted, ready())).toBe(false);
+      expect(matchesServerUpdateResumeEvent(accepted, ready("0.0.32"))).toBe(false);
+      expect(matchesServerUpdateResumeEvent(accepted, ready("0.0.31"))).toBe(true);
+      const error = yield* Effect.flip(validateServerUpdateReadyEvent(accepted, ready("0.0.31")));
+      expect(error.message).toBe("launcher did not respond");
     }),
   );
 

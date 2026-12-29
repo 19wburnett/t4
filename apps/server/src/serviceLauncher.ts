@@ -639,13 +639,12 @@ const filesystemBackupSpaceProbe: BackupSpaceProbe = {
 
 // A new update request means the previous server got through startup. A local install can
 // clear the update record, so identify retained snapshots by name, never by exclusion.
-async function removeAbandonedBackupCopies(backupRoot: string): Promise<void> {
-  for (const entry of await NodeFSP.readdir(backupRoot)) {
-    if (!entry.endsWith(".staging") && !entry.endsWith(".retained")) continue;
-    await NodeFSP.rm(NodePath.join(backupRoot, entry), { recursive: true, force: true }).catch(
-      () => undefined,
-    );
-  }
+async function abandonedBackupCopies(baseDir: string): Promise<ReadonlyArray<string>> {
+  const backupRoot = NodePath.join(baseDir, "runtime", "db-backup");
+  const entries = await NodeFSP.readdir(backupRoot).catch(() => []);
+  return entries
+    .filter((entry) => entry.endsWith(".staging") || entry.endsWith(".retained"))
+    .map((entry) => NodePath.join(backupRoot, entry));
 }
 
 // The Linux 6.x minor version, by filesystem magic, from which reads of a file run during a clone of
@@ -680,7 +679,6 @@ export async function databaseBackupBlocker(
   const backupRoot = NodePath.join(baseDir, "runtime", "db-backup");
   await NodeFSP.mkdir(backupRoot, { recursive: true, mode: 0o700 });
   if (await isNoCopyOnWrite(dbPath)) await markNoCopyOnWrite(backupRoot);
-  await removeAbandonedBackupCopies(backupRoot);
   const [files, free, metadata] = await Promise.all([
     statDatabaseFiles(dbPath),
     readFreeBytes(backupRoot),
@@ -1211,12 +1209,8 @@ async function restoreDatabaseBackup(
   for (const directory of directories) await syncDirectory(directory);
 }
 
-async function discardDatabaseBackup(
-  baseDir: string,
-  updateId: string,
-  removeStaging: (stagingDir: string) => Promise<void> = (stagingDir) =>
-    NodeFSP.rm(stagingDir, { recursive: true, force: true }),
-): Promise<void> {
+/** Unpublishes the backup and returns the directory left to remove. */
+async function retireDatabaseBackup(baseDir: string, updateId: string): Promise<string> {
   const backupDir = databaseBackupDir(baseDir, updateId);
   const stagingDir = `${backupDir}.staging`;
   // Recovery trusts the published directory as a complete snapshot while the update is pending.
@@ -1224,7 +1218,7 @@ async function discardDatabaseBackup(
     await NodeFSP.rename(backupDir, stagingDir);
     await syncDirectory(NodePath.dirname(backupDir));
   }
-  await removeStaging(stagingDir).catch(() => undefined);
+  return stagingDir;
 }
 
 export async function readServiceState(filePath: string): Promise<ServiceState> {
@@ -1566,7 +1560,8 @@ export class Launcher {
   readonly #output: number | undefined;
   readonly #writeLog: ((line: string) => void) | undefined;
   readonly #onChildSpawn: ((child: NodeChildProcess.ChildProcess) => void) | undefined;
-  readonly #removeBackupStaging: ((stagingDir: string) => Promise<void>) | undefined;
+  readonly #removeBackupStaging: (stagingDir: string) => Promise<void>;
+  #backupCleanup: Promise<void> = Promise.resolve();
   readonly #lockPath: string | undefined;
   #servingLock: { readonly close: () => void } | undefined;
   readonly #stopChildOverIpc: boolean;
@@ -1600,7 +1595,9 @@ export class Launcher {
     this.#output = options.output;
     this.#writeLog = options.writeLog;
     this.#onChildSpawn = options.onChildSpawn;
-    this.#removeBackupStaging = options.removeBackupStaging;
+    this.#removeBackupStaging =
+      options.removeBackupStaging ??
+      ((stagingDir) => NodeFSP.rm(stagingDir, { recursive: true, force: true }));
     this.#lockPath = options.lockPath;
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
     this.#stopChildOverIpc = options.stopChildOverIpc ?? process.platform === "win32";
@@ -1665,8 +1662,17 @@ export class Launcher {
     return terminateChild(child, signal, this.#stopChildOverIpc);
   }
 
-  #discardDatabaseBackup(updateId: string): Promise<void> {
-    return discardDatabaseBackup(this.#baseDir, updateId, this.#removeBackupStaging);
+  async #discardDatabaseBackup(updateId: string): Promise<void> {
+    this.#removeBackups([await retireDatabaseBackup(this.#baseDir, updateId)]);
+  }
+
+  // Freeing a large, fragmented database can take minutes, and the server waits only 30 seconds
+  // for a reply, so removal must not hold up the transition queue.
+  #removeBackups(directories: ReadonlyArray<string>): void {
+    const removals = directories.map((directory) =>
+      this.#removeBackupStaging(directory).catch(() => undefined),
+    );
+    this.#backupCleanup = Promise.all([this.#backupCleanup, ...removals]).then(() => undefined);
   }
 
   // Diagnostics are best-effort: a full log filesystem must not stop the launcher waiting for space.
@@ -2043,17 +2049,29 @@ export class Launcher {
       return;
     }
     // Failed checks must refuse updates rather than stop the server with unknown backup capacity.
-    const backupBlocker = await databaseBackupBlocker(
-      this.#baseDir,
-      message.dbPath,
-      this.#backupSpaceProbe,
-      AbortSignal.timeout(
-        Math.max(0, Math.ceil(UPDATE_SELECTION_BUDGET_MS - (performance.now() - receivedAt))),
-      ),
-    ).catch(
-      (error: unknown) =>
-        `Could not check that the database backup fits before updating: ${error instanceof Error ? error.message : String(error)}. The server was not stopped.`,
+    const budget = AbortSignal.timeout(
+      Math.max(0, Math.ceil(UPDATE_SELECTION_BUDGET_MS - (performance.now() - receivedAt))),
     );
+    const checkBackupFits = () =>
+      databaseBackupBlocker(this.#baseDir, message.dbPath, this.#backupSpaceProbe, budget).catch(
+        (error: unknown) =>
+          `Could not check that the database backup fits before updating: ${error instanceof Error ? error.message : String(error)}. The server was not stopped.`,
+      );
+    this.#removeBackups(await abandonedBackupCopies(this.#baseDir));
+    let backupBlocker = await checkBackupFits();
+    if (backupBlocker !== undefined) {
+      // Backups still being removed can hold the space the check found missing.
+      const removed = await Promise.race([
+        this.#backupCleanup.then(() => true),
+        new Promise<false>((resolve) => {
+          if (budget.aborted) resolve(false);
+          else budget.addEventListener("abort", () => resolve(false), { once: true });
+        }),
+      ]);
+      backupBlocker = removed
+        ? await checkBackupFits()
+        : "An earlier update's database backup is still being removed, which frees disk space. Try again in a few minutes. The server was not stopped.";
+    }
     if (!child.process.connected) return;
     if (backupBlocker !== undefined) {
       await reject(backupBlocker);
@@ -2124,7 +2142,7 @@ export class Launcher {
     await this.#selectState(next);
     child.role = "active";
     // The commit is already durable, so answer before the cleanup: the trial waits only
-    // 30 seconds for this reply, and dropping the backup can take longer than that.
+    // 30 seconds for this reply.
     try {
       await sendMessage(child.process, { type: "committed", updateId: committed.id }).catch(
         () => undefined,
@@ -2238,10 +2256,13 @@ export class Launcher {
     this.#clearTimer();
     const pending = this.#state.update;
     if (pending?.status === "pending") {
-      const discarded = await this.#discardDatabaseBackup(pending.id).then(
-        () => true,
-        () => false,
-      );
+      // The resumed trial stages its backup in the directory being removed, so wait for that.
+      const discarded = await this.#discardDatabaseBackup(pending.id)
+        .then(() => this.#backupCleanup)
+        .then(
+          () => true,
+          () => false,
+        );
       if (!discarded) {
         const next: ServiceState = {
           ...this.#state,

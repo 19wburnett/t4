@@ -946,6 +946,68 @@ if (context.update?.status === "pending") {
       return { fs, root, unit, recover };
     });
 
+  it.effect("accepts the next update while the last one's backup is still being removed", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-launcher-next-" });
+      const statePath = path.join(root, "runtime", "service-state.json");
+      const databasePath = path.join(root, "userdata", "state.sqlite");
+      yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+      yield* fs.writeFileString(databasePath, "database");
+      const source = `
+const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
+const next = { "1.0.0": "1.1.0", "1.1.0": "1.2.0" }[context.childVersion];
+const request = () => process.send({ type: "request-update", targetVersion: next, dbPath: ${JSON.stringify(databasePath)} });
+process.on("message", (message) => {
+  if (message.type === "update-rejected") process.send({ settled: message.reason });
+  if (message.type !== "committed") return;
+  if (next === undefined) process.send({ settled: "committed" });
+  else request();
+});
+if (context.update?.status === "pending") process.send({ type: "prepared", updateId: context.update.id });
+else request();
+setInterval(() => {}, 1_000);
+`;
+      for (const version of ["1.0.0", "1.1.0", "1.2.0"]) {
+        yield* writeFakeRuntime(fs, path, path.join(root, "runtime", "versions", version), source);
+      }
+      yield* Effect.promise(() =>
+        writeServiceState(statePath, {
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.0.0",
+        }),
+      );
+      const settled = Promise.withResolvers<string>();
+      const removal = Promise.withResolvers<void>();
+      const launcher = new Launcher(
+        root,
+        yield* Effect.promise(() => readServiceState(statePath)),
+        {
+          removeBackupStaging: () => removal.promise,
+          onChildSpawn: (child) => {
+            child.on("message", (message: { readonly settled?: string }) => {
+              if (message.settled !== undefined) settled.resolve(message.settled);
+            });
+          },
+        },
+      );
+      const running = launcher.run();
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(async () => {
+          removal.resolve();
+          await launcher.stop("SIGTERM");
+          await running;
+        }),
+      );
+      const outcome = yield* Effect.promise(() => settled.promise);
+
+      assert.strictEqual(outcome, "committed");
+      const state = yield* Effect.promise(() => readServiceState(statePath));
+      assert.strictEqual(state.activeVersion, "1.2.0");
+    }),
+  );
+
   it.effect.each([
     {
       name: "systemd after a protocol-3 local upgrade",

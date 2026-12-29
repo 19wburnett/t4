@@ -40,6 +40,7 @@ import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
   ensurePinnedRuntimeInstalled,
@@ -186,6 +187,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const installing = yield* Ref.make(false);
   const refusedUpdates = yield* RefusedUpdates;
+  const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
 
   yield* pruneRuntimes({ baseDir: serverConfig.baseDir, managed: launcher.managed }).pipe(
     Effect.forkScoped,
@@ -251,6 +253,7 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     }
 
     return yield* Effect.gen(function* () {
+      if (!stageOnly) yield* lifecycleEvents.setUpdateFailure(undefined);
       yield* reportProgress("downloading");
       const paths = yield* ensurePinnedRuntimeInstalled({
         baseDir: serverConfig.baseDir,
@@ -326,7 +329,14 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
         runtimePath: paths.entryPath,
       });
       return { targetVersion, method: "boot-service" as const, updateId };
-    }).pipe(Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))));
+    }).pipe(
+      Effect.tapError((error) =>
+        stageOnly
+          ? Effect.void
+          : lifecycleEvents.setUpdateFailure({ targetVersion, reason: error.reason }),
+      ),
+      Effect.onError(() => (stageOnly ? Effect.void : Ref.set(installing, false))),
+    );
   });
 
   const channel = cliReleaseChannelOf(packageJson.version);

@@ -1683,6 +1683,8 @@ export const ServerLifecycleReadyPayload = Schema.Struct({
   at: IsoDateTime,
   environment: ExecutionEnvironmentDescriptor,
   updateOutcome: Schema.optionalKey(ServerSelfUpdateOutcome),
+  /** The latest update this process gave up on before handing off; cleared when another starts. */
+  updateFailure: Schema.optionalKey(ServerUpdateRefusal),
 });
 export type ServerLifecycleReadyPayload = typeof ServerLifecycleReadyPayload.Type;
 

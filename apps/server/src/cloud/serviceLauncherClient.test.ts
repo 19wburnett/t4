@@ -198,6 +198,30 @@ it.effect("returns the launcher-generated ID only after update acceptance", () =
   }),
 );
 
+it.effect("asks again while the launcher is too busy to answer an update request", () =>
+  Effect.gen(function* () {
+    const host = new FakeLauncherProcess({
+      protocol: SERVICE_LAUNCHER_PROTOCOL,
+      childVersion: "1.0.0",
+    });
+    const client = yield* makeClient(host, "1.0.0");
+    const requested = yield* Effect.forkChild(
+      client.requestUpdate({ targetVersion: "1.1.0", dbPath: "/tmp/state.sqlite" }),
+      { startImmediately: true },
+    );
+    yield* TestClock.adjust("62 seconds");
+    expect(host.sent).toHaveLength(3);
+    host.emit({
+      type: "update-rejected",
+      reason: "Preparing the update took too long. The server was not stopped. Retry the update.",
+    });
+    yield* TestClock.adjust("1 second");
+    expect(host.sent).toHaveLength(4);
+    host.emit({ type: "update-accepted", updateId: "launcher-id" });
+    expect(yield* Fiber.join(requested)).toBe("launcher-id");
+  }),
+);
+
 it.effect("tells the launcher a trial is still migrating, and only then", () =>
   Effect.gen(function* () {
     const host = new FakeLauncherProcess({
