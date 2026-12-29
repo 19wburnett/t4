@@ -77,27 +77,52 @@ export async function readStripe(client: ConnectorClient, account: string, perio
 
 export async function readMercury(client: ConnectorClient, organization: string, period: Period) {
   const info = result(await client.callTool("getOrganization", {}));
-  if (info.id !== organization) throw new Error("Unexpected Mercury organization");
-  const schema = (await client.listTools()).find(
-    (tool) => tool.name === "listTransactions",
-  )?.inputSchema;
+  if (!Predicate.isObject(info.organization) || info.organization.id !== organization)
+    throw new Error("Unexpected Mercury organization");
+  const tools = await client.listTools();
+  const schema = tools.find((tool) => tool.name === "listTransactions")?.inputSchema;
   const fields = Predicate.isObject(schema) ? schema.properties : null;
   if (!Predicate.isObject(fields) || !("postedStart" in fields) || !("postedEnd" in fields))
     throw new Error("Posted dates unavailable");
+  if (tools.some((tool) => tool.name === "getCurrentDate")) {
+    const date = await client.callTool("getCurrentDate", {});
+    if (date.isError) throw new Error("Mercury date unavailable");
+  }
+  let pageSize: number | undefined;
   return mercuryPages(period, async ({ postedStart, postedEnd, status, limit, start_after }) => {
+    pageSize ??= limit;
     if (start_after && !("start_after" in fields)) throw new Error("Cannot verify the next page");
-    const page = result(
-      await client.callTool("listTransactions", {
+    while (true) {
+      const response = await client.callTool("listTransactions", {
         postedStart,
         postedEnd,
-        ...("status" in fields ? { status } : {}),
-        ...("limit" in fields ? { limit } : {}),
+        status: [status],
+        order: "asc",
+        limit: pageSize,
         ...(start_after ? { start_after } : {}),
-      }),
-    );
-    if (page.hasMore || page.has_more || page.nextCursor)
-      throw new Error("Partial transaction data");
-    return page;
+      });
+      const [block] = response.content;
+      if (
+        Predicate.isObject(block) &&
+        typeof block.text === "string" &&
+        /^Result too long/i.test(block.text)
+      ) {
+        if (pageSize <= 1) throw new Error("Partial transaction data");
+        pageSize = Math.floor(pageSize / 2);
+        continue;
+      }
+      const data = result(response);
+      if (
+        data.hasMore ||
+        data.has_more ||
+        data.nextCursor ||
+        (data.page != null && !Predicate.isObject(data.page))
+      )
+        throw new Error("Partial transaction data");
+      const nextPage = data.page?.nextPage;
+      if (data.truncatedAt != null && nextPage == null) throw new Error("Missing Mercury cursor");
+      return { transactions: data.transactions, nextPage };
+    }
   });
 }
 
@@ -123,7 +148,9 @@ const savedClient = Effect.fn("FinanceSync.savedClient")(function* (
         Effect.forEach(
           saved.tools.filter(
             (tool) =>
-              tool.name === "listTransactions" || tool.name === "list_available_accounts_or_orgs",
+              tool.name === "listTransactions" ||
+              tool.name === "getCurrentDate" ||
+              tool.name === "list_available_accounts_or_orgs",
           ),
           (tool) => connectors.describeTool(connectorId, tool.name),
         ),

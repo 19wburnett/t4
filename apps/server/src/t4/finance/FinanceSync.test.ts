@@ -25,7 +25,16 @@ describe("monthly billing feeds", () => {
           name: "listTransactions",
           readOnly: true,
           description: "",
-          inputSchema: { properties: { postedStart: {}, postedEnd: {}, status: {} } },
+          inputSchema: {
+            properties: {
+              postedStart: {},
+              postedEnd: {},
+              status: { type: "array" },
+              limit: {},
+              start_after: {},
+              order: {},
+            },
+          },
         },
       ],
       callTool: async (name, args) => {
@@ -41,7 +50,10 @@ describe("monthly billing feeds", () => {
             isError: false,
           };
         if (name === "getOrganization")
-          return { content: [{ type: "text", text: '{"id":"org1"}' }], isError: false };
+          return {
+            content: [{ type: "text", text: '{"organization":{"id":"org1"}}' }],
+            isError: false,
+          };
         if (name === "stripe_api_read") {
           expect(args).toMatchObject({
             stripe_context: "acct_A",
@@ -68,18 +80,31 @@ describe("monthly billing feeds", () => {
           };
         }
         expect(name).toBe("listTransactions");
+        if (args.limit === 500 && args.start_after === undefined)
+          return { isError: true, content: [{ type: "text", text: "Result too long, truncated" }] };
+        const second = args.start_after !== undefined;
         expect(args).toEqual({
           postedStart: "2024-02-01T00:00:00Z",
           postedEnd: "2024-03-01T00:00:00Z",
-          status: "sent",
+          status: ["sent"],
+          order: "asc",
+          limit: 250,
+          ...(second ? { start_after: "opaque-cursor" } : {}),
         });
         return {
           isError: false,
           content: [],
           structuredContent: {
             transactions: [
-              { id: "tx", status: "sent", amount: -42, postedAt: "2024-02-18T12:00:00Z" },
+              {
+                id: second ? "tx2" : "tx",
+                status: "sent",
+                amount: second ? 17 : -42,
+                postedAt: "2024-02-18T12:00:00Z",
+              },
             ],
+            truncatedAt: second ? null : 1,
+            page: second ? {} : { nextPage: "opaque-cursor" },
           },
         };
       },
@@ -87,10 +112,35 @@ describe("monthly billing feeds", () => {
     await expect(readStripe(client, "acct_B", period)).rejects.toThrow("live account");
     await expect(readMercury(client, "other", period)).rejects.toThrow("organization");
     expect(await readStripe(client, "acct_A", period)).toEqual({ sales: 2, fees: 0.35 });
-    expect(await readMercury(client, "org1", period)).toEqual({ inflow: 0, outflow: 42 });
+    expect(await readMercury(client, "org1", period)).toEqual({ inflow: 17, outflow: 42 });
     await expect(
       readMercury({ ...client, listTools: async () => [] }, "org1", period),
     ).rejects.toThrow("Posted dates");
+  });
+  it("rejects partial Mercury totals when a cursor is missing or repeats", async () => {
+    const client = (page: Record<string, unknown>): ConnectorClient => ({
+      close: async () => {},
+      listTools: async () => [
+        {
+          name: "listTransactions",
+          readOnly: true,
+          description: "",
+          inputSchema: { properties: { postedStart: {}, postedEnd: {}, start_after: {} } },
+        },
+      ],
+      callTool: async (name) => ({
+        isError: false,
+        content: [],
+        structuredContent:
+          name === "getOrganization"
+            ? { organization: { id: "org1" } }
+            : { transactions: [], truncatedAt: 1, page },
+      }),
+    });
+    await expect(readMercury(client({}), "org1", period)).rejects.toThrow("Missing Mercury cursor");
+    await expect(readMercury(client({ nextPage: "same" }), "org1", period)).rejects.toThrow(
+      "Repeated transaction cursor",
+    );
   });
   it("follows cursors and separates Stripe fees, refunded sales and payouts", async () => {
     const charge = {

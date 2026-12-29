@@ -190,9 +190,17 @@ export async function stripePages(
 export async function mercury(request: Request, period: Period, token: string) {
   return mercuryPages(period, async (params) => {
     const query = new URLSearchParams({ ...params, limit: String(params.limit) });
-    return parse(
+    const data = parse(
       await request("https://api.mercury.com/api/v1/transactions?" + query, bearer(token)),
     );
+    const transactions = list(data.transactions);
+    const nextPage =
+      data.page != null
+        ? object(data.page).nextPage
+        : transactions.length === params.limit
+          ? required(transactions.at(-1)?.id)
+          : undefined;
+    return { transactions, nextPage };
   });
 }
 
@@ -204,7 +212,7 @@ export async function mercuryPages(
     postedEnd: string;
     status: string;
     start_after?: string;
-  }) => Promise<Record<string, unknown>>,
+  }) => Promise<{ transactions: unknown; nextPage: unknown }>,
 ) {
   const postedStart = iso(period.start),
     postedEnd = iso(period.end);
@@ -212,6 +220,7 @@ export async function mercuryPages(
   let inflow = 0,
     outflow = 0;
   const seen = new Set<string>();
+  const cursors = new Set<string>();
   for (let page = 0; page < 100; page++) {
     const json = await read({
       limit: 500,
@@ -237,8 +246,10 @@ export async function mercuryPages(
       if (amount < 0) outflow -= amount;
       else inflow += amount;
     }
-    if (rows.length < 500) return { inflow: inflow / 100, outflow: outflow / 100 };
-    cursor = required(rows.at(-1)?.id);
+    if (json.nextPage == null) return { inflow: inflow / 100, outflow: outflow / 100 };
+    cursor = required(json.nextPage);
+    if (cursors.has(cursor)) throw new Error("Repeated transaction cursor");
+    cursors.add(cursor);
   }
   throw new Error("Too many pages");
 }
