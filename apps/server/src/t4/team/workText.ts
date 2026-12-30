@@ -7,13 +7,51 @@ export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 export const isMet = ({ value, target, better }: EmployeeKpiStanding) =>
   value !== null && (better === "lower" ? value <= target : value >= target);
 
+/**
+ * What an employee does first: what the owner asked for, whoever waits for an answer, then what
+ * brings the team's focus or their own numbers closer. The rest follows, others before themselves.
+ */
+export const byImportance = (numbers: {
+  /** Null once it is reached. */
+  readonly focus: string | null;
+  /** The numbers they have not reached. */
+  readonly behind: ReadonlyArray<string>;
+}) => {
+  const rank = ({
+    from,
+    number,
+    askedBy,
+  }: Pick<EmployeeWorkItem, "from" | "number"> & { readonly askedBy: number | null }) => {
+    if (from === "owner") return 0;
+    if (from === "email" || askedBy !== null) return 1;
+    if (number !== undefined && number === numbers.focus) return 2;
+    if (number !== undefined && numbers.behind.includes(number)) return 3;
+    return from === "teammate" ? 4 : 5;
+  };
+  type Ranked = Parameters<typeof rank>[0] & Pick<EmployeeWorkItem, "id" | "updatedAt">;
+  return (a: Ranked, b: Ranked) =>
+    rank(a) - rank(b) ||
+    // Least recently touched first, so one long task cannot keep everything else waiting.
+    Date.parse(a.updatedAt) - Date.parse(b.updatedAt) ||
+    a.id - b.id;
+};
+
 const PERIODS = { day: "today", week: "this week", month: "this month" } as const;
 
-const kpiLine = (kpi: EmployeeKpiStanding) => {
-  const { name, target, per, unit = "", better, counts, value, note, how } = kpi;
+const standing = (kpi: EmployeeKpiStanding) => {
+  const { target, per, unit = "", better, value } = kpi;
   const wanted = `${better === "lower" ? "at most " : ""}${withUnit(target, unit)}`;
+  return `${value === null ? "nothing reported" : withUnit(Math.round(value * 100) / 100, unit)} of ${wanted} ${PERIODS[per]}${isMet(kpi) ? " (reached)" : ""}`;
+};
+
+/** For everyone who works towards it, but does not report it. */
+export const focusLine = (kpi: EmployeeKpiStanding) =>
+  `${oneLine(kpi.name)}: ${standing(kpi)}.${kpi.how === undefined ? "" : ` What counts: ${oneLine(kpi.how)}`}`;
+
+const kpiLine = (kpi: EmployeeKpiStanding) => {
+  const { name, unit = "", counts, note, how } = kpi;
   return [
-    `- ${name}${counts === "latest" ? ` (a reading${unit === "" ? "" : ` in ${unit}`}: report where it stands)` : " (adds up: report what is new)"}: ${value === null ? "nothing reported" : withUnit(Math.round(value * 100) / 100, unit)} of ${wanted} ${PERIODS[per]}${isMet(kpi) ? " (reached)" : ""}.`,
+    `- ${name}${counts === "latest" ? ` (a reading${unit === "" ? "" : ` in ${unit}`}: report where it stands)` : " (adds up: report what is new)"}: ${standing(kpi)}.`,
     ...(how === undefined ? [] : [`What counts: ${oneLine(how)}`]),
     ...(note === null ? [] : [`Last report: ${oneLine(note)}`]),
   ].join(" ");
@@ -28,10 +66,10 @@ const GROUPS: ReadonlyArray<readonly [EmployeeWorkItem["state"], string]> = [
 ];
 
 const itemLine = (
-  { id, title, note, dueAt }: EmployeeWorkItem,
+  { id, title, note, dueAt, number }: EmployeeWorkItem,
   formatTime: (iso: string) => string,
 ) =>
-  `- [${id}] ${oneLine(title)}${dueAt === null ? "" : ` (comes back ${formatTime(dueAt)})`}${note === null ? "" : `: ${oneLine(note)}`}`;
+  `- [${id}] ${oneLine(title)}${dueAt === null ? "" : ` (comes back ${formatTime(dueAt)})`}${number === undefined ? "" : ` (for ${oneLine(number)})`}${note === null ? "" : `: ${oneLine(note)}`}`;
 
 export const numbersText = ({ kpis }: Pick<EmployeeBoard, "kpis">) => kpis.map(kpiLine).join("\n");
 

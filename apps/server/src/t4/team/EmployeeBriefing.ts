@@ -35,7 +35,7 @@ import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import { designBriefing } from "./designBriefing.ts";
 import * as TeamWork from "./TeamWork.ts";
 import { employeeIn, type EmployeeRef, employeesBehind, isSameEmployee } from "./whoseWork.ts";
-import { listText, numbersText, oneLine } from "./workText.ts";
+import { focusLine, listText, numbersText, oneLine } from "./workText.ts";
 
 const TEAM = CompanyBrainCollectionId.make(TEAM_COLLECTION);
 const GROK_BOT = ProviderInstanceId.make("grokBot");
@@ -199,6 +199,15 @@ End with one line that says what changed.`;
 
 const PLAN_ROUND_NOTE = `This round is for planning, not for doing. Look at your numbers, your list and what worked so far, and put the few things on your list that bring you closest to your numbers: concrete, one result each, the most promising first. If something did not work, plan something different. If only the owner can get you further, add that as needs_owner.
 End with one line.`;
+
+/** Muse works on several things at once, and a round costs as much for one item as for four. */
+const MUSE_ITEMS_BESIDES = 3;
+
+const besidesNote = (items: ReadonlyArray<TeamWork.WorkItem>) =>
+  [
+    `Next on your list:\n${items.map(({ id, title, note }) => `- [${id}] ${oneLine(title)}${note === null ? "" : `: ${oneLine(note)}`}`).join("\n")}`,
+    "Muse can work on these at the same time. Give it the legwork of each one that has any, and of the item in the message, with one delegate_task per item, all in one step. Set those items to waiting, with `at` an hour from now, and end your turn: each answer wakes you here. Then check it, take the last step yourself, and say with t4_work how that item stands. Do nothing else on them in this round.",
+  ].join("\n");
 
 const mailNote = ({ conversation }: TeamWork.WorkItem) =>
   [
@@ -430,7 +439,13 @@ const make = Effect.gen(function* () {
   ) {
     if (hosted) return "";
     const own = yield* work.board(employee);
+    const focus = yield* work.focus(employee.companyId);
     const parts = [
+      ...(focus === null
+        ? []
+        : [
+            `What the whole team works towards${isSameEmployee(focus.employee, employee) ? ", and you answer for" : ""}: ${focusLine(focus.kpi)}\nAsk of everything you put on a list whether it brings this closer, and if so give it that number. Work for a number goes first.`,
+          ]),
       ...(own.kpis.length === 0 ? [] : [`Your numbers, set by the owner:\n${numbersText(own)}`]),
       own.work.length === 0
         ? "Your list is empty."
@@ -525,6 +540,13 @@ const make = Effect.gen(function* () {
       );
       const freshHead = duty || round !== null;
       const workNow = yield* workOf(employee, facts);
+      // An email from outside must not reach work it did not lead to, or the other way around.
+      const besides =
+        facts.muse === null || round?.item == null || round.item.outside
+          ? []
+          : (yield* work.ready(employee))
+              .filter(({ id, outside }) => id !== round.item?.id && !outside)
+              .slice(0, MUSE_ITEMS_BESIDES);
       const requests = yield* requestsOf(thread.id, employee, nowMs);
       const last = freshHead ? undefined : told.get(session);
       const previous = runs.findLast(
@@ -596,6 +618,7 @@ const make = Effect.gen(function* () {
             : []),
           ...(duty ? [DUTY_NOTE] : []),
           ...(round === null ? [] : [round.item === null ? PLAN_ROUND_NOTE : ROUND_NOTE]),
+          ...(besides.length === 0 ? [] : [besidesNote(besides)]),
           ...(round?.item?.outside === true ? [mailNote(round.item)] : []),
           `It is ${formatTime(now, "full")}.`,
         ]

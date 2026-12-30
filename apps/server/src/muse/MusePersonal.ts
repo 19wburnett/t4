@@ -22,6 +22,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Tool from "effect/ai/Tool";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -93,6 +94,9 @@ const prepareSocket = Effect.fn("MusePersonal.prepareSocket")(function* (socketP
     }),
   );
 });
+
+/** How many tasks from agents Muse works on at once. The others wait their turn. */
+const MOST_AGENT_REQUESTS = 4;
 
 export const makeExchange = (
   send: (
@@ -220,6 +224,8 @@ export const connect = Effect.fn("MusePersonal.connect")(function* (
   );
   const sites = yield* HostedSite.HostedSite;
   const exchange = makeExchange(send);
+  // Every open request keeps a browser tab until Muse answers.
+  const tabs = yield* Semaphore.make(MOST_AGENT_REQUESTS);
   const hash = Buffer.from(config.keyHash, "hex");
   const handle = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -274,16 +280,21 @@ export const connect = Effect.fn("MusePersonal.connect")(function* (
     companies,
     request: (id: ThreadId, text: string, task: DirectTask) =>
       companies.run(id, task, (authorize) =>
-        HostedSite.prepare(task.projectId, text, authorize, sites.read).pipe(
-          Effect.flatMap((delivery) =>
-            exchange.request(
-              id,
-              delivery.text,
-              task.attachments,
-              delivery.authorize,
-              task.attachmentThreadId,
-              task.notice,
-              task.requestApproval,
+        // The owner does not wait behind their agents.
+        (task.ownerDirect === true
+          ? <A, E, R>(own: Effect.Effect<A, E, R>) => own
+          : tabs.withPermit)(
+          HostedSite.prepare(task.projectId, text, authorize, sites.read).pipe(
+            Effect.flatMap((delivery) =>
+              exchange.request(
+                id,
+                delivery.text,
+                task.attachments,
+                delivery.authorize,
+                task.attachmentThreadId,
+                task.notice,
+                task.requestApproval,
+              ),
             ),
           ),
         ),

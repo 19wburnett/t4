@@ -29,6 +29,7 @@ import {
   employeeSettingsChange,
   employeeSettingsDraft,
   newKpiDraft,
+  toggleKpiFocus,
   kpiStandingText,
   type TeamMember,
   type KpiDraft,
@@ -267,6 +268,7 @@ export function EmployeeOverview({
                       <Text className="text-base font-medium text-foreground">{kpi.name}</Text>
                       <Text className="text-sm text-foreground-muted">
                         {kpiStandingText(kpi, locale, m)}
+                        {kpi.focus ? ` · ${m(msg("Team focus"))}` : ""}
                       </Text>
                     </View>
                   ))}
@@ -476,6 +478,11 @@ function Editor(props: {
             ]}
             selected={kpi.per}
             onSelect={(per) => edit(key, { kpi: { ...kpi, per } })}
+          />
+          <Button
+            fullWidth
+            label={(kpi.focus ? "✓ " : "") + m(msg("The whole team works towards this"))}
+            onPress={() => set({ ...draft, numbers: toggleKpiFocus(draft.numbers, key) })}
           />
           <Button
             tone="text"

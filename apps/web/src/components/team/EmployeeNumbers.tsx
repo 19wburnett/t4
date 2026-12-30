@@ -58,6 +58,12 @@ export function NumberRow({
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
         <span dir="auto" className="min-w-0 wrap-anywhere">
           {kpi.name}
+          {kpi.focus ? (
+            <span className="text-xs text-muted-foreground">
+              {" · "}
+              <T>Team focus</T>
+            </span>
+          ) : null}
         </span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {kpiStandingText(kpi, locale, m)}

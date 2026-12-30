@@ -416,7 +416,7 @@ const teamExtension = defineT4Extension({
   ],
   metadata: {
     services: ["Team", "TeamWork", "EmployeeBriefing", "WorkRounds", "MailWatch"],
-    migrations: [6],
+    migrations: [6, 7, 8],
   },
 });
 

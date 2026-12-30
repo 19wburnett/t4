@@ -22,10 +22,13 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { EmployeeRef } from "./whoseWork.ts";
+import { byImportance, isMet } from "./workText.ts";
 
 /** Finished work stays in view this long, so the owner and the team see what came of it. */
 const FINISHED_SHOWN_MS = 3 * 24 * 60 * 60_000;
 const MAX_OPEN = 60;
+/** Employees think of work faster than anyone can do it, and it buries what others need. */
+const MAX_OPEN_OWN_IDEAS = 15;
 /** A round that leaves its item as it was did nothing. After this many, T4 asks for help. */
 const IDLE_ROUNDS = 2;
 /** How many rounds back a chat that goes on for days is still held to what led to one of them. */
@@ -55,6 +58,7 @@ export interface NewWork {
   readonly note?: string | undefined;
   readonly dueAt?: string | null | undefined;
   readonly from: EmployeeWorkItem["from"];
+  readonly number?: string | undefined;
   readonly askedBy?: EmployeeWorkItemId | undefined;
   readonly conversation?: WorkConversation | undefined;
   readonly outside?: boolean | undefined;
@@ -65,6 +69,7 @@ export interface WorkChange {
   readonly state?: EmployeeWorkState | undefined;
   readonly note?: string | undefined;
   readonly dueAt?: string | null | undefined;
+  readonly number?: string | undefined;
   /** Written in a round a stranger's email led to. Once marked, an item stays so. */
   readonly outside?: boolean | undefined;
 }
@@ -74,6 +79,12 @@ export interface Round {
   readonly item: WorkItem | null;
   /** Its provider gave up on it, for example because it was signed out. */
   readonly failed: boolean;
+}
+
+/** The number the whole team works towards, and whose it is. */
+export interface TeamFocus {
+  readonly employee: EmployeeRef;
+  readonly kpi: EmployeeKpiStanding;
 }
 
 export interface KpiReport {
@@ -117,7 +128,14 @@ export class TeamWork extends Context.Service<
     readonly wake: (now: DateTime.DateTime) => Effect.Effect<void, TeamError>;
     /** Everyone who has something to do or a number to reach. */
     readonly atWork: Effect.Effect<ReadonlyArray<EmployeeRef>, TeamError>;
-    /** The item that is up next: an email first, then what others asked for. */
+    readonly focus: (companyId: ProjectId) => Effect.Effect<TeamFocus | null, TeamError>;
+    /** The name of a number they can work towards, as it is written. */
+    readonly numberCalled: (
+      employee: EmployeeRef,
+      name: string,
+    ) => Effect.Effect<string, TeamError>;
+    /** All that can be done now, what matters most first. */
+    readonly ready: (employee: EmployeeRef) => Effect.Effect<ReadonlyArray<WorkItem>, TeamError>;
     readonly next: (employee: EmployeeRef) => Effect.Effect<WorkItem | null, TeamError>;
     /** Whether the last rounds left an item as it was. */
     readonly isStuck: (item: WorkItem) => Effect.Effect<boolean, TeamError>;
@@ -192,6 +210,7 @@ interface WorkRow {
   readonly message_id: string | null;
   readonly people_json: string;
   readonly outside: number;
+  readonly number: string | null;
   readonly updated_at: string;
 }
 
@@ -224,6 +243,17 @@ const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
 const periodStart = (now: DateTime.Zoned, per: EmployeeKpi["per"]) =>
   DateTime.formatIso(DateTime.toUtc(DateTime.startOf(now, per, { weekStartsOn: 1 })));
+
+/** What is said about focus counts, and what is left out stays. Only the first one keeps it. */
+const withOneFocus = (kpis: ReadonlyArray<EmployeeKpi>, before: ReadonlyArray<EmployeeKpi>) => {
+  const isFocus = ({ name, focus }: EmployeeKpi) =>
+    focus ?? before.some((old) => old.name === name && old.focus === true);
+  const chosen = kpis.find(({ focus }) => focus === true) ?? kpis.find(isFocus);
+  return kpis.map((kpi): EmployeeKpi => {
+    const { focus: _, ...rest } = kpi;
+    return kpi === chosen ? { ...rest, focus: true } : rest;
+  });
+};
 
 const refOf = (row: { readonly company_id: ProjectId; readonly employee_id: string }) => ({
   companyId: row.company_id,
@@ -258,6 +288,7 @@ const make = Effect.gen(function* () {
       note: row.note,
       dueAt: row.due_at,
       from: row.origin,
+      ...(row.number === null ? {} : { number: row.number }),
       updatedAt: row.updated_at,
       employee: refOf(row),
       askedBy: row.asked_by === null ? null : EmployeeWorkItemId.make(row.asked_by),
@@ -318,7 +349,7 @@ const make = Effect.gen(function* () {
           `;
           if (change.kpis === undefined && change.workday === undefined) return;
         }
-        const kpis = change.kpis ?? before.kpis;
+        const kpis = withOneFocus(change.kpis ?? before.kpis, before.kpis);
         const workday = change.workday ?? before.workday;
         yield* sql`
           INSERT INTO t4_employee_settings (company_id, employee_id, kpis_json, workday_json)
@@ -326,6 +357,20 @@ const make = Effect.gen(function* () {
           ON CONFLICT (company_id, employee_id)
           DO UPDATE SET kpis_json = excluded.kpis_json, workday_json = excluded.workday_json
         `;
+        if (change.kpis === undefined || !kpis.some(({ focus }) => focus)) return;
+        const others = yield* sql<SettingsRow>`
+          SELECT * FROM t4_employee_settings
+          WHERE company_id = ${employee.companyId} AND employee_id <> ${employee.id}
+        `;
+        for (const row of others) {
+          const theirs = yield* decodeKpis(row.kpis_json);
+          if (!theirs.some(({ focus }) => focus)) continue;
+          yield* sql`
+            UPDATE t4_employee_settings
+            SET kpis_json = ${yield* encodeKpis(theirs.map(({ focus: _, ...kpi }) => kpi))}
+            WHERE ${whose(refOf(row))}
+          `;
+        }
       }),
     );
   }, stored);
@@ -352,6 +397,19 @@ const make = Effect.gen(function* () {
       note: latest?.note ?? null,
     } satisfies EmployeeKpiStanding;
   });
+
+  const focus = Effect.fn("TeamWork.focus")(function* (companyId: ProjectId) {
+    const rows = yield* sql<SettingsRow>`
+      SELECT * FROM t4_employee_settings WHERE company_id = ${companyId}
+    `;
+    for (const row of rows) {
+      const kpi = (yield* decodeKpis(row.kpis_json)).find((one) => one.focus);
+      if (kpi === undefined) continue;
+      const employee = refOf(row);
+      return { employee, kpi: yield* standingOf(employee, kpi, yield* localNow) };
+    }
+    return null;
+  }, stored);
 
   // Compare equal spans, bounded by neighboring edits so another version never contributes.
   const changesOf = Effect.fnUntraced(function* (
@@ -443,13 +501,14 @@ const make = Effect.gen(function* () {
     return {
       employeeId: employee.id,
       kpis: yield* Effect.forEach(kpis, (kpi) => standingOf(employee, kpi, now)),
-      work: rows.map(({ id, title, state, note, due_at, origin, updated_at }) => ({
+      work: rows.map(({ id, title, state, note, due_at, origin, number, updated_at }) => ({
         id: EmployeeWorkItemId.make(id),
         title,
         state,
         note,
         dueAt: due_at,
         from: origin,
+        ...(number === null ? {} : { number }),
         updatedAt: updated_at,
       })),
       workday,
@@ -467,14 +526,19 @@ const make = Effect.gen(function* () {
   });
 
   const add = Effect.fn("TeamWork.add")(function* (employee: EmployeeRef, work: NewWork) {
-    const [open] = yield* sql<{ readonly count: number }>`
-      SELECT COUNT(*) AS count FROM t4_employee_work
+    const [open] = yield* sql<{ readonly count: number; readonly own: number | null }>`
+      SELECT COUNT(*) AS count, SUM(origin = 'self') AS own FROM t4_employee_work
       WHERE ${whose(employee)} AND state NOT IN ('done', 'dropped')
     `.pipe(stored);
     // Mail keeps coming whatever is on the list, and losing it would be worse than a long one.
     if ((open?.count ?? 0) >= MAX_OPEN && work.from !== "email") {
       return yield* invalid(
         `The list is full (${MAX_OPEN} open items). Finish, join or drop some first.`,
+      );
+    }
+    if (work.from === "self" && (open?.own ?? 0) >= MAX_OPEN_OWN_IDEAS) {
+      return yield* invalid(
+        `You have ${open?.own} open items you set yourself, and ${MAX_OPEN_OWN_IDEAS} is the most. Finish, join or drop the least useful first, or add this as a note to one of them.`,
       );
     }
     const at = yield* nowIso;
@@ -484,13 +548,13 @@ const make = Effect.gen(function* () {
         (people) => sql<WorkRow>`
           INSERT INTO t4_employee_work (
             company_id, employee_id, title, state, note, due_at, origin, asked_by,
-            connector_id, conversation_id, message_id, people_json, outside, created_at, updated_at
+            connector_id, conversation_id, message_id, people_json, outside, number, created_at, updated_at
           ) VALUES (
             ${employee.companyId}, ${employee.id}, ${work.title}, ${work.state ?? "now"},
             ${work.note ?? null}, ${work.dueAt ?? null}, ${work.from}, ${work.askedBy ?? null},
             ${conversation?.connectorId ?? null}, ${conversation?.conversationId ?? null},
             ${conversation?.messageId ?? null}, ${people}, ${work.outside === true ? 1 : 0},
-            ${at}, ${at}
+            ${work.number ?? null}, ${at}, ${at}
           ) RETURNING *
         `,
       ),
@@ -501,6 +565,7 @@ const make = Effect.gen(function* () {
 
   const change = Effect.fn("TeamWork.change")(function* (item: WorkItem, next: WorkChange) {
     const { title = item.title, note = item.note, state = item.state } = next;
+    const number = next.number ?? item.number ?? null;
     const dueAt =
       next.dueAt !== undefined
         ? next.dueAt
@@ -516,21 +581,49 @@ const make = Effect.gen(function* () {
       UPDATE t4_employee_work
       SET title = ${title}, state = ${state}, note = ${note}, due_at = ${dueAt},
         updated_at = ${getsOn ? yield* nowIso : item.updatedAt},
+        number = ${number},
         outside = MAX(outside, ${next.outside === true ? 1 : 0})
       WHERE id = ${item.id}
     `.pipe(stored);
     return yield* find(item.employee.companyId, item.id);
   });
 
-  const next = Effect.fn("TeamWork.next")(function* (employee: EmployeeRef) {
-    // Least recently touched first, so one long task cannot keep everything else waiting.
-    const [row] = yield* sql<WorkRow>`
+  const ready = Effect.fn("TeamWork.ready")(function* (employee: EmployeeRef) {
+    const rows = yield* sql<WorkRow>`
       SELECT * FROM t4_employee_work WHERE ${whose(employee)} AND state = 'now'
-      ORDER BY CASE origin WHEN 'email' THEN 0 WHEN 'self' THEN 2 ELSE 1 END, updated_at, id
-      LIMIT 1
     `;
-    return row === undefined ? null : yield* itemOf(row);
+    if (rows.length === 0) return [];
+    const now = yield* localNow;
+    const { kpis } = yield* settingsOf(employee);
+    const standings = yield* Effect.forEach(kpis, (kpi) => standingOf(employee, kpi, now));
+    const team = yield* focus(employee.companyId);
+    return (yield* Effect.forEach(rows, itemOf)).toSorted(
+      byImportance({
+        focus: team === null || isMet(team.kpi) ? null : team.kpi.name,
+        behind: standings.filter((kpi) => !isMet(kpi)).map(({ name }) => name),
+      }),
+    );
   }, stored);
+
+  const next = (employee: EmployeeRef) =>
+    ready(employee).pipe(Effect.map(([first]) => first ?? null));
+
+  const numberCalled = Effect.fn("TeamWork.numberCalled")(function* (
+    employee: EmployeeRef,
+    name: string,
+  ) {
+    const { kpis } = yield* settingsOf(employee).pipe(stored);
+    const team = yield* focus(employee.companyId);
+    const names = [
+      ...new Set([...(team === null ? [] : [team.kpi.name]), ...kpis.map((kpi) => kpi.name)]),
+    ];
+    return (
+      names.find((known) => known.toLowerCase() === name.toLowerCase()) ??
+      (yield* invalid(
+        `No number is called "${name}". ${names.length === 0 ? "The owner has not set any." : `There is: ${names.join("; ")}.`}`,
+      ))
+    );
+  });
 
   const mailArrived = Effect.fn("TeamWork.mailArrived")(function* (
     employee: EmployeeRef,
@@ -635,6 +728,9 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map(refOf)),
       stored,
     ),
+    focus,
+    numberCalled,
+    ready,
     next,
     isStuck: Effect.fn("TeamWork.isStuck")(function* (item) {
       const [rounds] = yield* sql<{ readonly count: number }>`

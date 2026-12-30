@@ -10,6 +10,7 @@ import TeamMesh from "./T4Migrations/005_TeamMesh.ts";
 import EmployeeWork from "./T4Migrations/006_EmployeeWork.ts";
 
 import InstructionChanges from "./T4Migrations/007_InstructionChanges.ts";
+import WorkNumber from "./T4Migrations/008_WorkNumber.ts";
 
 // Upstream can allocate the next server migration id at any time.
 const entries = {
@@ -20,6 +21,7 @@ const entries = {
   "5_TeamMesh": TeamMesh,
   "6_EmployeeWork": EmployeeWork,
   "7_InstructionChanges": InstructionChanges,
+  "8_WorkNumber": WorkNumber,
 };
 const keys = Object.keys(entries);
 const table = "t4_sql_migrations";
