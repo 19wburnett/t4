@@ -1,4 +1,9 @@
-import { type KpiDraft, newKpiDraft, toggleKpiFocus } from "@t3tools/client-runtime/state/team";
+import {
+  type KpiDraft,
+  newKpiDraft,
+  toggleKpiCalendar,
+  toggleKpiFocus,
+} from "@t3tools/client-runtime/state/team";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 
@@ -100,6 +105,13 @@ export function KpiFields(props: {
                   <Switch
                     checked={kpi.focus === true}
                     onCheckedChange={() => onChange(toggleKpiFocus(drafts, key))}
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <T>Count first calls with new companies from Google Calendar</T>
+                  <Switch
+                    checked={kpi.source === "calendar"}
+                    onCheckedChange={() => change(key, { kpi: toggleKpiCalendar(kpi) })}
                   />
                 </label>
               </li>

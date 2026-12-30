@@ -64,6 +64,12 @@ export function NumberRow({
               <T>Team focus</T>
             </span>
           ) : null}
+          {kpi.source === "calendar" ? (
+            <span className="text-xs text-muted-foreground">
+              {" · "}
+              <T>From Google Calendar</T>
+            </span>
+          ) : null}
         </span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {kpiStandingText(kpi, locale, m)}

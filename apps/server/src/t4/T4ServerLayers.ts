@@ -27,6 +27,7 @@ import * as DecisionQueueStore from "./policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "./policy/PolicyKernelService.ts";
 import * as DutyAlerts from "./team/DutyAlerts.ts";
 import * as EmployeeBriefing from "./team/EmployeeBriefing.ts";
+import * as BookingWatch from "./team/BookingWatch.ts";
 import * as MailWatch from "./team/MailWatch.ts";
 import * as Team from "./team/Team.ts";
 import * as TeamWork from "./team/TeamWork.ts";
@@ -90,6 +91,7 @@ export const layerServices = CompanyChannels.layer.pipe(
         DutyAlerts.layer,
         Email.layer,
         MailWatch.layer.pipe(Layer.provide(ConnectorGuard.layer)),
+        BookingWatch.layer.pipe(Layer.provide(ConnectorGuard.layer)),
         FinanceSync.layer.pipe(Layer.provide(ConnectorGuard.layer)),
       ).pipe(
         Layer.provide(TeamWork.layer),

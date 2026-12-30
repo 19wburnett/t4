@@ -28,6 +28,7 @@ import {
   employeeSettingsChange,
   employeeSettingsDraft,
   newKpiDraft,
+  toggleKpiCalendar,
   toggleKpiFocus,
   kpiStandingText,
   type TeamMember,
@@ -290,6 +291,7 @@ export function EmployeeOverview({
                       <Text numberOfLines={0} fontSize={14} color={theme.muted}>
                         {kpiStandingText(kpi, locale, m)}
                         {kpi.focus ? ` · ${m(msg("Team focus"))}` : ""}
+                        {kpi.source === "calendar" ? ` · ${m(msg("From Google Calendar"))}` : ""}
                       </Text>
                     </View>
                   ))}
@@ -511,6 +513,14 @@ function Editor(props: {
             fullWidth
             label={(kpi.focus ? "✓ " : "") + m(msg("The whole team works towards this"))}
             onPress={() => set({ ...draft, numbers: toggleKpiFocus(draft.numbers, key) })}
+          />
+          <Button
+            fullWidth
+            label={
+              (kpi.source === "calendar" ? "✓ " : "") +
+              m(msg("Count first calls with new companies from Google Calendar"))
+            }
+            onPress={() => edit(key, { kpi: toggleKpiCalendar(kpi) })}
           />
           <Button
             tone="text"
