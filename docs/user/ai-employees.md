@@ -82,6 +82,28 @@ month or at most 5 open pull requests that are stuck. Set them when you hire
 someone, under **Numbers** in their side panel, or by telling them in their
 chat. They report what counts, with who or what it was, so you can check it.
 
+Turn on **The whole team works towards this** for the one number that matters most.
+Everyone sees how it stands, and work that brings it closer goes first. A company has
+one such number, so choosing another replaces it.
+
+For booked calls, turn on **Count first calls with new companies from Google Calendar**. T4 then counts
+them itself, and the employee can no longer report them. A call counts once someone
+outside the company and you have both accepted a meeting on your main calendar, on the
+day that happened.
+
+- Only the first call with each company counts, going by your whole calendar. Follow-ups
+  and meetings with existing customers do not. People with a personal address, such as
+  Gmail, each count for themselves.
+- A repeating meeting counts once, and moving a call does not count it again.
+- A call that is cancelled before it takes place no longer counts.
+- All-day events do not count. To leave a meeting out, make it private in Google Calendar.
+- Calls without an invitation, such as a phone call you noted yourself, do not count.
+- People at the addresses of your connected Google accounts and company members are
+  not from outside.
+
+Under the number you see which companies the calls are with. For calls booked before you
+turned this on, T4 uses the day the event was created.
+
 Pick results, not activity. Someone measured by emails sent will send more
 emails.
 
@@ -92,7 +114,9 @@ their side panel. What they promise you goes on it, and you can add to it, answe
 what they need, or take something off.
 
 While something on the list can be done now, T4 starts their next round by
-itself, one item at a time. They stop when everything waits for someone else, for
+itself, one item at a time. What you asked for goes first, then people who wait for an
+answer, then work for the team's number and for their own. They can have up to 15 open
+items they thought of themselves. They stop when everything waits for someone else, for
 a date, or for you. When nothing can be done now and a number is not reached, they plan
 what to do next, once a day.
 
@@ -187,6 +211,26 @@ tell an agent in one of the company's chats to pause someone or let them go.
 Employees of the same company know about each other. They put work that fits
 someone else's job better on that person's list, or ask them for an answer, which
 comes back to whoever asked.
+
+They can also read the other chats on this machine, including your own, and write
+to one when it helps the work there. Once Grok Bot is connected, they can give it work too.
+
+## Let Muse do the legwork
+
+If your [personal Muse](./outside-agents.md#personal-muse-in-t4) is connected, open
+**Settings → Company** and turn on **Allow all company agents to use Muse**. From
+their next message on, employees give Muse the work that is not code, such as
+research, lists and drafts, check what comes back, and send it back when it is wrong.
+
+Turn off **Review replies before sharing** to let them talk with Muse without you.
+While it is on, every answer waits for your approval.
+
+In one round they can give Muse up to four items at once. Muse works on four tasks from
+employees at a time, and the rest wait their turn.
+
+Muse is asked to prepare things, not to send them. The employee sends an email or
+changes a record with T4's own tools, so [your rules](#what-needs-your-ok) and their
+limits count. When Muse itself asks for permission, that question still comes to you.
 
 ## Muse as an employee
 

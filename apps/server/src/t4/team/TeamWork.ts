@@ -22,10 +22,13 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import type { EmployeeRef } from "./whoseWork.ts";
+import { byImportance, isMet } from "./workText.ts";
 
 /** Finished work stays in view this long, so the owner and the team see what came of it. */
 const FINISHED_SHOWN_MS = 3 * 24 * 60 * 60_000;
 const MAX_OPEN = 60;
+/** Employees think of work faster than anyone can do it, and it buries what others need. */
+const MAX_OPEN_OWN_IDEAS = 15;
 /** A round that leaves its item as it was did nothing. After this many, T4 asks for help. */
 const IDLE_ROUNDS = 2;
 /** How many rounds back a chat that goes on for days is still held to what led to one of them. */
@@ -55,6 +58,7 @@ export interface NewWork {
   readonly note?: string | undefined;
   readonly dueAt?: string | null | undefined;
   readonly from: EmployeeWorkItem["from"];
+  readonly number?: string | undefined;
   readonly askedBy?: EmployeeWorkItemId | undefined;
   readonly conversation?: WorkConversation | undefined;
   readonly outside?: boolean | undefined;
@@ -65,6 +69,7 @@ export interface WorkChange {
   readonly state?: EmployeeWorkState | undefined;
   readonly note?: string | undefined;
   readonly dueAt?: string | null | undefined;
+  readonly number?: string | undefined;
   /** Written in a round a stranger's email led to. Once marked, an item stays so. */
   readonly outside?: boolean | undefined;
 }
@@ -74,6 +79,30 @@ export interface Round {
   readonly item: WorkItem | null;
   /** Its provider gave up on it, for example because it was signed out. */
   readonly failed: boolean;
+}
+
+/** The number the whole team works towards, and whose it is. */
+export interface TeamFocus {
+  readonly employee: EmployeeRef;
+  readonly kpi: EmployeeKpiStanding;
+}
+
+/** What a look at a calendar found out about one event. */
+export type BookingChange =
+  /** Cancelled, or somebody has not accepted. */
+  | { readonly eventId: string; readonly state: "off"; readonly details?: BookingDetails }
+  /** The owner keeps it private, or it is no meeting with anyone from outside. */
+  | { readonly eventId: string; readonly state: "left_out" }
+  | { readonly eventId: string; readonly state: "booked"; readonly details: BookingDetails };
+
+interface BookingDetails {
+  readonly uid: string;
+  /** The companies that accepted, such as acme.com, or the address of someone without one. */
+  readonly guests: ReadonlyArray<string>;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  /** Null for a series. */
+  readonly endsAt: string | null;
 }
 
 export interface KpiReport {
@@ -117,7 +146,14 @@ export class TeamWork extends Context.Service<
     readonly wake: (now: DateTime.DateTime) => Effect.Effect<void, TeamError>;
     /** Everyone who has something to do or a number to reach. */
     readonly atWork: Effect.Effect<ReadonlyArray<EmployeeRef>, TeamError>;
-    /** The item that is up next: an email first, then what others asked for. */
+    readonly focus: (companyId: ProjectId) => Effect.Effect<TeamFocus | null, TeamError>;
+    /** The name of a number they can work towards, as it is written. */
+    readonly numberCalled: (
+      employee: EmployeeRef,
+      name: string,
+    ) => Effect.Effect<string, TeamError>;
+    /** All that can be done now, what matters most first. */
+    readonly ready: (employee: EmployeeRef) => Effect.Effect<ReadonlyArray<WorkItem>, TeamError>;
     readonly next: (employee: EmployeeRef) => Effect.Effect<WorkItem | null, TeamError>;
     /** Whether the last rounds left an item as it was. */
     readonly isStuck: (item: WorkItem) => Effect.Effect<boolean, TeamError>;
@@ -173,6 +209,27 @@ export class TeamWork extends Context.Service<
       connectorId: ConnectorId,
       historyId: string,
     ) => Effect.Effect<void, TeamError>;
+    /** Whoever has a number that T4 counts from the calendar, one for each company. */
+    readonly countsBookings: Effect.Effect<ReadonlyArray<EmployeeRef>, TeamError>;
+    readonly bookingCursor: (
+      companyId: ProjectId,
+      connectorId: ConnectorId,
+    ) => Effect.Effect<string | null, TeamError>;
+    readonly saveBookings: (
+      companyId: ProjectId,
+      connectorId: ConnectorId,
+      found: {
+        readonly syncToken: string;
+        /** Everything there is, and not only what changed. */
+        readonly isAll: boolean;
+        readonly changes: ReadonlyArray<BookingChange>;
+      },
+    ) => Effect.Effect<void, TeamError>;
+    /** Drops what came from any other calendar, such as one that was disconnected. */
+    readonly keepBookingsOf: (
+      companyId: ProjectId,
+      connectorIds: ReadonlyArray<ConnectorId>,
+    ) => Effect.Effect<void, TeamError>;
     readonly remove: (employee: EmployeeRef) => Effect.Effect<void, TeamError>;
   }
 >()("t3/t4/team/TeamWork") {}
@@ -192,6 +249,7 @@ interface WorkRow {
   readonly message_id: string | null;
   readonly people_json: string;
   readonly outside: number;
+  readonly number: string | null;
   readonly updated_at: string;
 }
 
@@ -224,6 +282,28 @@ const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
 const periodStart = (now: DateTime.Zoned, per: EmployeeKpi["per"]) =>
   DateTime.formatIso(DateTime.toUtc(DateTime.startOf(now, per, { weekStartsOn: 1 })));
+
+const SHOWN_BOOKINGS = 5;
+const CALENDAR_IS_OLD_AFTER_MS = 60 * 60_000;
+
+/** What is said about focus and source counts, and what is left out stays. One keeps the focus. */
+const settled = (kpis: ReadonlyArray<EmployeeKpi>, before: ReadonlyArray<EmployeeKpi>) => {
+  const isFocus = ({ name, focus }: EmployeeKpi) =>
+    focus ?? before.some((old) => old.name === name && old.focus === true);
+  const chosen = kpis.find(({ focus }) => focus === true) ?? kpis.find(isFocus);
+  return kpis.map((kpi): EmployeeKpi => {
+    const {
+      focus: _,
+      source = before.find(({ name }) => name === kpi.name)?.source,
+      ...rest
+    } = kpi;
+    return {
+      ...rest,
+      ...(source === "calendar" ? { source } : {}),
+      ...(kpi === chosen ? { focus: true } : {}),
+    };
+  });
+};
 
 const refOf = (row: { readonly company_id: ProjectId; readonly employee_id: string }) => ({
   companyId: row.company_id,
@@ -258,6 +338,7 @@ const make = Effect.gen(function* () {
       note: row.note,
       dueAt: row.due_at,
       from: row.origin,
+      ...(row.number === null ? {} : { number: row.number }),
       updatedAt: row.updated_at,
       employee: refOf(row),
       askedBy: row.asked_by === null ? null : EmployeeWorkItemId.make(row.asked_by),
@@ -318,7 +399,7 @@ const make = Effect.gen(function* () {
           `;
           if (change.kpis === undefined && change.workday === undefined) return;
         }
-        const kpis = change.kpis ?? before.kpis;
+        const kpis = settled(change.kpis ?? before.kpis, before.kpis);
         const workday = change.workday ?? before.workday;
         yield* sql`
           INSERT INTO t4_employee_settings (company_id, employee_id, kpis_json, workday_json)
@@ -326,15 +407,94 @@ const make = Effect.gen(function* () {
           ON CONFLICT (company_id, employee_id)
           DO UPDATE SET kpis_json = excluded.kpis_json, workday_json = excluded.workday_json
         `;
+        if (change.kpis === undefined || !kpis.some(({ focus }) => focus)) return;
+        const others = yield* sql<SettingsRow>`
+          SELECT * FROM t4_employee_settings
+          WHERE company_id = ${employee.companyId} AND employee_id <> ${employee.id}
+        `;
+        for (const row of others) {
+          const theirs = yield* decodeKpis(row.kpis_json);
+          if (!theirs.some(({ focus }) => focus)) continue;
+          yield* sql`
+            UPDATE t4_employee_settings
+            SET kpis_json = ${yield* encodeKpis(theirs.map(({ focus: _, ...kpi }) => kpi))}
+            WHERE ${whose(refOf(row))}
+          `;
+        }
       }),
     );
   }, stored);
+
+  /**
+   * Calls booked since then that are the first with somebody, newest first. Later calls with the
+   * same company are none, and one call with two new companies is one.
+   */
+  const bookingsSince = Effect.fnUntraced(function* (companyId: ProjectId, since: string) {
+    // SQLite takes the uid from the row that has the MIN.
+    const firsts = yield* sql<{
+      readonly guest: string;
+      readonly uid: string;
+      readonly booked_at: string;
+    }>`
+      SELECT guest.value AS guest, uid, MIN(booked_at) AS booked_at
+      FROM t4_bookings, json_each(guests_json) AS guest
+      WHERE company_id = ${companyId} AND counts = 1
+      GROUP BY guest.value HAVING MIN(booked_at) >= ${since} ORDER BY 3 DESC, 1
+    `;
+    const calls = new Map<string, { readonly guests: Array<string>; readonly booked_at: string }>();
+    for (const { guest, uid, booked_at } of firsts) {
+      const call = calls.get(uid);
+      if (call === undefined) calls.set(uid, { guests: [guest], booked_at });
+      else call.guests.push(guest);
+    }
+    return [...calls.values()];
+  });
+
+  const bookedOf = Effect.fnUntraced(function* (
+    companyId: ProjectId,
+    kpi: EmployeeKpi,
+    now: DateTime.Zoned,
+  ) {
+    const [calendar] = yield* sql<{ readonly read_at: string | null }>`
+      SELECT MIN(read_at) AS read_at FROM t4_booking_calendars WHERE company_id = ${companyId}
+    `;
+    const readAt = calendar?.read_at ?? null;
+    if (readAt === null) {
+      return {
+        ...kpi,
+        value: null,
+        note: "T4 has not read a Google Calendar yet. Connect Google under Tools & connectors.",
+      } satisfies EmployeeKpiStanding;
+    }
+    const booked = yield* bookingsSince(companyId, periodStart(now, kpi.per));
+    const day = (iso: string) =>
+      new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(Date.parse(iso));
+    const notes = [
+      ...(DateTime.toEpochMillis(now) - Date.parse(readAt) > CALENDAR_IS_OLD_AFTER_MS
+        ? [`T4 could not read Google Calendar since ${day(readAt)}, so calls may be missing.`]
+        : []),
+      ...(booked.length === 0
+        ? []
+        : [
+            `First calls with ${booked
+              .slice(0, SHOWN_BOOKINGS)
+              .map(({ guests, booked_at }) => `${guests.join(" and ")} (${day(booked_at)})`)
+              .join(", ")}${booked.length > SHOWN_BOOKINGS ? " and others" : ""}.`,
+          ]),
+    ];
+    return {
+      ...kpi,
+      value: booked.length,
+      note: notes.length === 0 ? null : notes.join(" "),
+    } satisfies EmployeeKpiStanding;
+  });
 
   const standingOf = Effect.fnUntraced(function* (
     employee: EmployeeRef,
     kpi: EmployeeKpi,
     now: DateTime.Zoned,
   ) {
+    if (kpi.source === "calendar") return yield* bookedOf(employee.companyId, kpi, now);
     const reports = yield* sql<{ readonly value: number; readonly note: string }>`
       SELECT value, note FROM t4_employee_reports
       WHERE ${whose(employee)} AND kpi = ${kpi.name} AND reported_at >= ${periodStart(now, kpi.per)}
@@ -352,6 +512,19 @@ const make = Effect.gen(function* () {
       note: latest?.note ?? null,
     } satisfies EmployeeKpiStanding;
   });
+
+  const focus = Effect.fn("TeamWork.focus")(function* (companyId: ProjectId) {
+    const rows = yield* sql<SettingsRow>`
+      SELECT * FROM t4_employee_settings WHERE company_id = ${companyId}
+    `;
+    for (const row of rows) {
+      const kpi = (yield* decodeKpis(row.kpis_json)).find((one) => one.focus);
+      if (kpi === undefined) continue;
+      const employee = refOf(row);
+      return { employee, kpi: yield* standingOf(employee, kpi, yield* localNow) };
+    }
+    return null;
+  }, stored);
 
   // Compare equal spans, bounded by neighboring edits so another version never contributes.
   const changesOf = Effect.fnUntraced(function* (
@@ -375,15 +548,27 @@ const make = Effect.gen(function* () {
         );
         const original = yield* decodeKpis(edit.kpis_json);
         if (span <= 0 || original.length === 0) return { at, readings: [] };
-        const rows = yield* sql<{
+        const since = DateTime.formatIso(DateTime.makeUnsafe(time - span));
+        const until = DateTime.formatIso(DateTime.makeUnsafe(time + span));
+        const counted = original.filter(({ source }) => source === "calendar");
+        const booked = counted.length === 0 ? [] : yield* bookingsSince(employee.companyId, since);
+        const reported = yield* sql<{
           readonly kpi: string;
           readonly value: number;
           readonly reported_at: string;
         }>`
         SELECT kpi,value,reported_at FROM t4_employee_reports
-        WHERE ${whose(employee)} AND reported_at >= ${DateTime.formatIso(DateTime.makeUnsafe(time - span))}
-          AND reported_at < ${DateTime.formatIso(DateTime.makeUnsafe(time + span))} ORDER BY id DESC
+        WHERE ${whose(employee)} AND reported_at >= ${since}
+          AND reported_at < ${until} ORDER BY id DESC
       `;
+        const rows = [
+          ...reported.filter(({ kpi }) => !counted.some(({ name }) => name === kpi)),
+          ...counted.flatMap(({ name }) =>
+            booked
+              .filter(({ booked_at }) => booked_at < until)
+              .map(({ booked_at }) => ({ kpi: name, value: 1, reported_at: booked_at })),
+          ),
+        ];
         const readings = original.flatMap((kpi) => {
           if (
             !kpis.some(
@@ -391,6 +576,7 @@ const make = Effect.gen(function* () {
                 current.name === kpi.name &&
                 current.unit === kpi.unit &&
                 current.counts === kpi.counts &&
+                current.source === kpi.source &&
                 current.how === kpi.how &&
                 current.better === kpi.better &&
                 current.per === kpi.per,
@@ -443,13 +629,14 @@ const make = Effect.gen(function* () {
     return {
       employeeId: employee.id,
       kpis: yield* Effect.forEach(kpis, (kpi) => standingOf(employee, kpi, now)),
-      work: rows.map(({ id, title, state, note, due_at, origin, updated_at }) => ({
+      work: rows.map(({ id, title, state, note, due_at, origin, number, updated_at }) => ({
         id: EmployeeWorkItemId.make(id),
         title,
         state,
         note,
         dueAt: due_at,
         from: origin,
+        ...(number === null ? {} : { number }),
         updatedAt: updated_at,
       })),
       workday,
@@ -467,14 +654,19 @@ const make = Effect.gen(function* () {
   });
 
   const add = Effect.fn("TeamWork.add")(function* (employee: EmployeeRef, work: NewWork) {
-    const [open] = yield* sql<{ readonly count: number }>`
-      SELECT COUNT(*) AS count FROM t4_employee_work
+    const [open] = yield* sql<{ readonly count: number; readonly own: number | null }>`
+      SELECT COUNT(*) AS count, SUM(origin = 'self') AS own FROM t4_employee_work
       WHERE ${whose(employee)} AND state NOT IN ('done', 'dropped')
     `.pipe(stored);
     // Mail keeps coming whatever is on the list, and losing it would be worse than a long one.
     if ((open?.count ?? 0) >= MAX_OPEN && work.from !== "email") {
       return yield* invalid(
         `The list is full (${MAX_OPEN} open items). Finish, join or drop some first.`,
+      );
+    }
+    if (work.from === "self" && (open?.own ?? 0) >= MAX_OPEN_OWN_IDEAS) {
+      return yield* invalid(
+        `You have ${open?.own} open items you set yourself, and ${MAX_OPEN_OWN_IDEAS} is the most. Finish, join or drop the least useful first, or add this as a note to one of them.`,
       );
     }
     const at = yield* nowIso;
@@ -484,13 +676,13 @@ const make = Effect.gen(function* () {
         (people) => sql<WorkRow>`
           INSERT INTO t4_employee_work (
             company_id, employee_id, title, state, note, due_at, origin, asked_by,
-            connector_id, conversation_id, message_id, people_json, outside, created_at, updated_at
+            connector_id, conversation_id, message_id, people_json, outside, number, created_at, updated_at
           ) VALUES (
             ${employee.companyId}, ${employee.id}, ${work.title}, ${work.state ?? "now"},
             ${work.note ?? null}, ${work.dueAt ?? null}, ${work.from}, ${work.askedBy ?? null},
             ${conversation?.connectorId ?? null}, ${conversation?.conversationId ?? null},
             ${conversation?.messageId ?? null}, ${people}, ${work.outside === true ? 1 : 0},
-            ${at}, ${at}
+            ${work.number ?? null}, ${at}, ${at}
           ) RETURNING *
         `,
       ),
@@ -501,6 +693,7 @@ const make = Effect.gen(function* () {
 
   const change = Effect.fn("TeamWork.change")(function* (item: WorkItem, next: WorkChange) {
     const { title = item.title, note = item.note, state = item.state } = next;
+    const number = next.number ?? item.number ?? null;
     const dueAt =
       next.dueAt !== undefined
         ? next.dueAt
@@ -516,21 +709,49 @@ const make = Effect.gen(function* () {
       UPDATE t4_employee_work
       SET title = ${title}, state = ${state}, note = ${note}, due_at = ${dueAt},
         updated_at = ${getsOn ? yield* nowIso : item.updatedAt},
+        number = ${number},
         outside = MAX(outside, ${next.outside === true ? 1 : 0})
       WHERE id = ${item.id}
     `.pipe(stored);
     return yield* find(item.employee.companyId, item.id);
   });
 
-  const next = Effect.fn("TeamWork.next")(function* (employee: EmployeeRef) {
-    // Least recently touched first, so one long task cannot keep everything else waiting.
-    const [row] = yield* sql<WorkRow>`
+  const ready = Effect.fn("TeamWork.ready")(function* (employee: EmployeeRef) {
+    const rows = yield* sql<WorkRow>`
       SELECT * FROM t4_employee_work WHERE ${whose(employee)} AND state = 'now'
-      ORDER BY CASE origin WHEN 'email' THEN 0 WHEN 'self' THEN 2 ELSE 1 END, updated_at, id
-      LIMIT 1
     `;
-    return row === undefined ? null : yield* itemOf(row);
+    if (rows.length === 0) return [];
+    const now = yield* localNow;
+    const { kpis } = yield* settingsOf(employee);
+    const standings = yield* Effect.forEach(kpis, (kpi) => standingOf(employee, kpi, now));
+    const team = yield* focus(employee.companyId);
+    return (yield* Effect.forEach(rows, itemOf)).toSorted(
+      byImportance({
+        focus: team === null || isMet(team.kpi) ? null : team.kpi.name,
+        behind: standings.filter((kpi) => !isMet(kpi)).map(({ name }) => name),
+      }),
+    );
   }, stored);
+
+  const next = (employee: EmployeeRef) =>
+    ready(employee).pipe(Effect.map(([first]) => first ?? null));
+
+  const numberCalled = Effect.fn("TeamWork.numberCalled")(function* (
+    employee: EmployeeRef,
+    name: string,
+  ) {
+    const { kpis } = yield* settingsOf(employee).pipe(stored);
+    const team = yield* focus(employee.companyId);
+    const names = [
+      ...new Set([...(team === null ? [] : [team.kpi.name]), ...kpis.map((kpi) => kpi.name)]),
+    ];
+    return (
+      names.find((known) => known.toLowerCase() === name.toLowerCase()) ??
+      (yield* invalid(
+        `No number is called "${name}". ${names.length === 0 ? "The owner has not set any." : `There is: ${names.join("; ")}.`}`,
+      ))
+    );
+  });
 
   const mailArrived = Effect.fn("TeamWork.mailArrived")(function* (
     employee: EmployeeRef,
@@ -595,7 +816,11 @@ const make = Effect.gen(function* () {
           ? invalid(
               `No number is called "${kpi}". ${kpis.length === 0 ? "The owner has not set any." : `There is: ${kpis.map(({ name }) => name).join("; ")}.`}`,
             )
-          : Effect.succeed({ kpi: known.name, value, note });
+          : known.source === "calendar"
+            ? invalid(
+                `T4 counts "${known.name}" itself, from Google Calendar. Leave it out of your report.`,
+              )
+            : Effect.succeed({ kpi: known.name, value, note });
       });
       const at = yield* nowIso;
       yield* sql
@@ -635,6 +860,9 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map(refOf)),
       stored,
     ),
+    focus,
+    numberCalled,
+    ready,
     next,
     isStuck: Effect.fn("TeamWork.isStuck")(function* (item) {
       const [rounds] = yield* sql<{ readonly count: number }>`
@@ -748,6 +976,111 @@ const make = Effect.gen(function* () {
         INSERT INTO t4_mail_cursors (connector_id, history_id) VALUES (${connectorId}, ${historyId})
         ON CONFLICT (connector_id) DO UPDATE SET history_id = excluded.history_id
       `;
+    }, stored),
+    countsBookings: sql<SettingsRow>`SELECT * FROM t4_employee_settings`.pipe(
+      Effect.flatMap(
+        Effect.forEach((row) =>
+          decodeKpis(row.kpis_json).pipe(
+            Effect.map((kpis) =>
+              kpis.some(({ source }) => source === "calendar") ? [refOf(row)] : [],
+            ),
+          ),
+        ),
+      ),
+      Effect.map((all) => [
+        ...new Map(all.flat().map((employee) => [employee.companyId, employee])).values(),
+      ]),
+      stored,
+    ),
+    bookingCursor: Effect.fn("TeamWork.bookingCursor")(function* (companyId, connectorId) {
+      const [row] = yield* sql<{ readonly sync_token: string }>`
+        SELECT sync_token FROM t4_booking_calendars
+        WHERE company_id = ${companyId} AND connector_id = ${connectorId}
+      `;
+      return row?.sync_token ?? null;
+    }, stored),
+    saveBookings: Effect.fn("TeamWork.saveBookings")(function* (companyId, connectorId, found) {
+      const at = yield* nowIso;
+      const here = sql`company_id = ${companyId} AND connector_id = ${connectorId}`;
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`
+            INSERT INTO t4_booking_calendars (company_id, connector_id, sync_token, started_at, read_at)
+            VALUES (${companyId}, ${connectorId}, ${found.syncToken}, ${at}, ${at})
+            ON CONFLICT (company_id, connector_id)
+            DO UPDATE SET sync_token = excluded.sync_token, read_at = excluded.read_at
+          `;
+          const [calendar] = yield* sql<{ readonly started_at: string }>`
+            SELECT started_at FROM t4_booking_calendars WHERE ${here}
+          `;
+          const known = new Map(
+            (yield* sql<{
+              readonly event_id: string;
+              readonly booked_at: string | null;
+              readonly ends_at: string | null;
+            }>`SELECT event_id, booked_at, ends_at FROM t4_bookings WHERE ${here}`).map((row) => [
+              row.event_id,
+              row,
+            ]),
+          );
+          // A call that took place was booked, whatever happens to its event later.
+          const isOver = (endsAt: string | null | undefined) => endsAt != null && endsAt <= at;
+          const turnOff = (eventId: string) =>
+            sql`UPDATE t4_bookings SET counts = 0 WHERE ${here} AND event_id = ${eventId}`;
+          for (const change of found.changes) {
+            const before = known.get(change.eventId);
+            if (change.state === "left_out") {
+              if (before !== undefined) yield* turnOff(change.eventId);
+              continue;
+            }
+            if (change.state === "off" && isOver(before?.ends_at)) continue;
+            const { details } = change;
+            if (details === undefined) {
+              if (before !== undefined) yield* turnOff(change.eventId);
+              continue;
+            }
+            const isBooked = change.state === "booked";
+            // Google does not say when a guest accepted. For an event T4 already follows, or one
+            // made since, that is this change. For an older one it is unknown, so the day it was
+            // made has to do.
+            const bookedNow =
+              before !== undefined || details.createdAt >= calendar!.started_at
+                ? details.updatedAt
+                : details.createdAt;
+            const bookedAt = before?.booked_at ?? (isBooked ? bookedNow : null);
+            yield* sql`
+              INSERT INTO t4_bookings (
+                company_id, connector_id, event_id, uid, guests_json, counts, booked_at, ends_at
+              ) VALUES (
+                ${companyId}, ${connectorId}, ${change.eventId}, ${details.uid},
+                ${yield* encodePeople(details.guests)},
+                ${isBooked ? 1 : 0}, ${bookedAt}, ${details.endsAt}
+              )
+              ON CONFLICT (company_id, connector_id, event_id)
+              DO UPDATE SET guests_json = excluded.guests_json, counts = excluded.counts,
+                booked_at = excluded.booked_at, ends_at = excluded.ends_at
+            `;
+          }
+          if (!found.isAll) return;
+          // Deleted while Google no longer kept track for T4.
+          const listed = new Set(found.changes.map(({ eventId }) => eventId));
+          for (const [eventId, { ends_at }] of known) {
+            if (!listed.has(eventId) && !isOver(ends_at)) yield* turnOff(eventId);
+          }
+        }),
+      );
+    }, stored),
+    keepBookingsOf: Effect.fn("TeamWork.keepBookingsOf")(function* (companyId, connectorIds) {
+      const calendars = yield* sql<{ readonly connector_id: ConnectorId }>`
+        SELECT connector_id FROM t4_booking_calendars WHERE company_id = ${companyId}
+      `;
+      for (const { connector_id: id } of calendars) {
+        if (connectorIds.includes(id)) continue;
+        yield* sql`DELETE FROM t4_bookings WHERE company_id = ${companyId} AND connector_id = ${id}`;
+        yield* sql`
+          DELETE FROM t4_booking_calendars WHERE company_id = ${companyId} AND connector_id = ${id}
+        `;
+      }
     }, stored),
     remove: Effect.fn("TeamWork.remove")(function* (employee) {
       yield* sql.withTransaction(

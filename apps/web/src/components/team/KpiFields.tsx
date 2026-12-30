@@ -1,10 +1,16 @@
-import { type KpiDraft, newKpiDraft } from "@t3tools/client-runtime/state/team";
+import {
+  type KpiDraft,
+  newKpiDraft,
+  toggleKpiCalendar,
+  toggleKpiFocus,
+} from "@t3tools/client-runtime/state/team";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 
 const MAX_KPIS = 6;
 const BETTER = { higher: msg("At least"), lower: msg("At most") } as const;
@@ -94,6 +100,20 @@ export function KpiFields(props: {
                     </Select>
                   </div>
                 </div>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <T>The whole team works towards this</T>
+                  <Switch
+                    checked={kpi.focus === true}
+                    onCheckedChange={() => onChange(toggleKpiFocus(drafts, key))}
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 text-sm">
+                  <T>Count first calls with new companies from Google Calendar</T>
+                  <Switch
+                    checked={kpi.source === "calendar"}
+                    onCheckedChange={() => change(key, { kpi: toggleKpiCalendar(kpi) })}
+                  />
+                </label>
               </li>
             );
           })}

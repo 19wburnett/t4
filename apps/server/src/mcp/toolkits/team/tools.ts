@@ -78,6 +78,9 @@ const workFields = {
     description: "ISO date and time with an offset.",
   }),
   note: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(1_000))),
+  number: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "The number it brings closer. Those go first.",
+  }),
 };
 
 const WorkTool = Tool.make("t4_work", {
