@@ -188,6 +188,23 @@ Employees of the same company know about each other. They put work that fits
 someone else's job better on that person's list, or ask them for an answer, which
 comes back to whoever asked.
 
+They can also read the other chats on this machine, including your own, and write
+to one when it helps the work there. Once Grok Bot is connected, they can give it work too.
+
+## Let Muse do the legwork
+
+If your [personal Muse](./outside-agents.md#personal-muse-in-t4) is connected, open
+**Settings → Company** and turn on **Allow all company agents to use Muse**. From
+their next message on, employees give Muse the work that is not code, such as
+research, lists and drafts, check what comes back, and send it back when it is wrong.
+
+Turn off **Review replies before sharing** to let them talk with Muse without you.
+While it is on, every answer waits for your approval.
+
+Muse is asked to prepare things, not to send them. The employee sends an email or
+changes a record with T4's own tools, so [your rules](#what-needs-your-ok) and their
+limits count. When Muse itself asks for permission, that question still comes to you.
+
 ## Muse as an employee
 
 Muse works outside T4 and cannot use its tools, so it keeps no list, starts no

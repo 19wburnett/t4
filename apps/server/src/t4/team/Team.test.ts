@@ -20,6 +20,8 @@ import type {
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ScheduledTask, ScheduledTaskError } from "@t3tools/contracts/scheduledTask";
 import type { TeamHireInput } from "@t3tools/contracts/team";
+import type { MuseCompanyGrant } from "@t3tools/contracts/muse";
+import * as AgentBridgeHub from "@t3tools/provider-agent-bridge/server/AgentBridgeHub";
 import { employeePolicyPlace, readEmployeeFile } from "@t3tools/shared/companyTeam";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -106,6 +108,7 @@ const withTeam = <A, E>(
       turnItems: Array<Pick<OrchestrationV2TurnItem, "type" | "runId">>;
     };
     readonly fail: { launch?: true; duty?: string; stop?: true };
+    readonly muse: { mode: MuseCompanyGrant["mode"] };
   }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
@@ -123,6 +126,33 @@ const withTeam = <A, E>(
       turnItems: [] as Array<Pick<OrchestrationV2TurnItem, "type" | "runId">>,
     };
     const fail: { launch?: true; duty?: string; stop?: true } = {};
+    const muse: { mode: MuseCompanyGrant["mode"] } = { mode: "off" };
+    const layerBridge = Layer.effect(
+      AgentBridgeHub.AgentBridgeHub,
+      Effect.map(AgentBridgeHub.AgentBridgeHub, (hub) =>
+        AgentBridgeHub.AgentBridgeHub.of({
+          ...hub,
+          direct: {
+            instanceId: ProviderInstanceId.make("museBot"),
+            projectId: "personal",
+            companies: {
+              get: (projectId) =>
+                Effect.sync(() => ({
+                  projectId,
+                  mode: muse.mode,
+                  files: false,
+                  revision: "",
+                  active: 0,
+                  reviews: [],
+                })),
+              change: () => Effect.void,
+              onHeld: () => Effect.void,
+            },
+            request: () => Effect.succeed(""),
+          },
+        }),
+      ),
+    ).pipe(Layer.provide(AgentBridgeHub.layer));
     const shellOf = (id: string) => {
       const chat = chats.get(id);
       return chat === undefined
@@ -142,6 +172,7 @@ const withTeam = <A, E>(
       Layer.provideMerge(
         Layer.mergeAll(
           CompanyBrain.layer,
+          layerBridge,
           PolicyKernelService.layer.pipe(
             Layer.provide(DecisionQueueStore.layer),
             Layer.provide(NodeSqliteClient.layer({ filename: ":memory:" })),
@@ -347,6 +378,7 @@ const withTeam = <A, E>(
         launches,
         history,
         fail,
+        muse,
       });
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -841,6 +873,31 @@ describe("EmployeeBriefing", () => {
         const asWorker = yield* talk(2);
         expect(asWorker).toContain("Default to solving everything you can without the owner");
         expect(asWorker).not.toContain("How you manage your team:");
+      }),
+    ),
+  );
+
+  it.effect("sends legwork to Muse only while the company may use it", () =>
+    withTeam(({ team, briefing, history, muse }) =>
+      Effect.gen(function* () {
+        const { employeeId, threadId } = yield* team.hire(bea);
+        const thread = { id: threadId, projectId: company, bot: employeeId } as never;
+        const talk = (ordinal: number, hosted = false) =>
+          briefing.forRun({
+            thread,
+            run: run(ordinal, session),
+            session,
+            nativeId: undefined,
+            duty: false,
+            hosted,
+          });
+        expect(yield* talk(1)).not.toContain("Muse");
+        history.runs.push(run(1, session));
+        // Switched on in the middle of a session, it counts from the next message.
+        muse.mode = "automatic";
+        expect(yield* talk(2)).toContain("providerInstanceId museBot");
+        // Muse as an employee is not told to hand its work to Muse.
+        expect(yield* talk(3, true)).not.toContain("museBot");
       }),
     ),
   );
