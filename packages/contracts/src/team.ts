@@ -36,7 +36,7 @@ export const EmployeeKpi = Schema.Struct({
   focus: Schema.optionalKey(Schema.Boolean),
 }).annotate({
   description:
-    'A result, not an activity. counts: "latest" for a reading such as a percentage. how: what counts. focus: the one the whole team works towards. source: "calendar" has T4 count booked calls from Google Calendar.',
+    'A result, not an activity. counts: "latest" for a reading such as a percentage. how: what counts. focus: the one the whole team works towards. source: "calendar" has T4 count first calls with new companies from Google Calendar.',
 });
 export type EmployeeKpi = typeof EmployeeKpi.Type;
 

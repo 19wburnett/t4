@@ -108,7 +108,7 @@ export function KpiFields(props: {
                   />
                 </label>
                 <label className="flex items-center justify-between gap-3 text-sm">
-                  <T>Count booked calls from Google Calendar</T>
+                  <T>Count first calls with new companies from Google Calendar</T>
                   <Switch
                     checked={kpi.source === "calendar"}
                     onCheckedChange={() => change(key, { kpi: toggleKpiCalendar(kpi) })}

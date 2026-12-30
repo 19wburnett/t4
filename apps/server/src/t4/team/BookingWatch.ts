@@ -14,8 +14,6 @@ import type { EmployeeRef } from "./whoseWork.ts";
 
 const LOOK_EVERY = "5 minutes";
 const EVENTS_API = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
-/** Far enough back for every call booked in this month. */
-const FIRST_LOOK_DAYS = 35;
 const MEMBERS = CompanyBrainCollectionId.make("members");
 // Titles and descriptions stay with Google.
 const FIELDS =
@@ -61,6 +59,10 @@ export interface CalendarEvent {
   }>;
 }
 
+/** Google dates an invitation that came by email, as from Outlook, to the year 0. */
+const madeAt = ({ created = "", updated = "" }: CalendarEvent) =>
+  Date.parse(created) > 0 ? created : Date.parse(updated) > 0 ? updated : undefined;
+
 const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1);
 
 /** Whether an address belongs to the company, going by those that are known to. */
@@ -77,7 +79,8 @@ function bookingOf(
   event: CalendarEvent,
   isInside: (address: string) => boolean,
 ): TeamWork.BookingChange | null {
-  const { id, status, attendees = [], end, created, updated } = event;
+  const { id, status, attendees = [], end, updated } = event;
+  const created = madeAt(event);
   // A series is one booking, however often it takes place.
   if (event.recurringEventId !== undefined) return null;
   if (status === "cancelled") return { eventId: id, state: "off" };
@@ -90,10 +93,15 @@ function bookingOf(
     const address = email.trim().toLowerCase();
     return self || resource || !address.includes("@") || isInside(address)
       ? []
-      : [{ domain: domainOf(address), isComing: responseStatus === "accepted" }];
+      : [
+          {
+            company: MAIL_PROVIDERS.has(domainOf(address)) ? address : domainOf(address),
+            isComing: responseStatus === "accepted",
+          },
+        ];
   });
-  const [guest] = guests.toSorted((a, b) => Number(b.isComing) - Number(a.isComing));
-  if (!isMeeting || guest === undefined || created === undefined) {
+  const coming = guests.flatMap(({ company, isComing }) => (isComing ? [company] : []));
+  if (!isMeeting || guests.length === 0 || created === undefined) {
     return { eventId: id, state: "left_out" };
   }
   // Whoever sends an invitation has accepted it, so one nobody here answered is not a booking.
@@ -103,10 +111,10 @@ function bookingOf(
     (event.organizer?.self === true && self?.responseStatus !== "declined");
   return {
     eventId: id,
-    state: isOurs && guest.isComing ? "booked" : "off",
+    state: isOurs && coming.length > 0 ? "booked" : "off",
     details: {
       uid: event.iCalUID ?? id,
-      guest: guest.domain,
+      guests: [...new Set(coming)],
       createdAt: DateTime.formatIso(DateTime.makeUnsafe(created)),
       updatedAt: DateTime.formatIso(DateTime.makeUnsafe(updated ?? created)),
       endsAt:
@@ -168,10 +176,8 @@ export const make = Effect.gen(function* () {
         if (page === undefined) return { events, syncToken: listed.nextSyncToken };
       }
     });
-    const readAll = Effect.gen(function* () {
-      const from = DateTime.subtract(yield* DateTime.now, { days: FIRST_LOOK_DAYS });
-      return { ...(yield* read({ timeMin: DateTime.formatIso(from) })), isAll: true };
-    });
+    // From the very beginning: whether a call is the first with someone depends on all before it.
+    const readAll = read({}).pipe(Effect.map((all) => ({ ...all, isAll: true })));
 
     const cursor = yield* work.bookingCursor(companyId, connectorId);
     const { events, syncToken, isAll } =

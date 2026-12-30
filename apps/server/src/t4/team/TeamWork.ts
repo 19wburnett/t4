@@ -97,8 +97,8 @@ export type BookingChange =
 
 interface BookingDetails {
   readonly uid: string;
-  /** Where they write from, such as acme.com. */
-  readonly guest: string;
+  /** The companies that accepted, such as acme.com, or the address of someone without one. */
+  readonly guests: ReadonlyArray<string>;
   readonly createdAt: string;
   readonly updatedAt: string;
   /** Null for a series. */
@@ -425,15 +425,30 @@ const make = Effect.gen(function* () {
     );
   }, stored);
 
-  /** Calls booked since then, newest first. One that is on two calendars is one call. */
-  const bookingsSince = (companyId: ProjectId, since: string) => sql<{
-    readonly guest: string;
-    readonly booked_at: string;
-  }>`
-    SELECT MIN(guest) AS guest, MIN(booked_at) AS booked_at FROM t4_bookings
-    WHERE company_id = ${companyId} AND counts = 1
-    GROUP BY uid HAVING MIN(booked_at) >= ${since} ORDER BY 2 DESC
-  `;
+  /**
+   * Calls booked since then that are the first with somebody, newest first. Later calls with the
+   * same company are none, and one call with two new companies is one.
+   */
+  const bookingsSince = Effect.fnUntraced(function* (companyId: ProjectId, since: string) {
+    // SQLite takes the uid from the row that has the MIN.
+    const firsts = yield* sql<{
+      readonly guest: string;
+      readonly uid: string;
+      readonly booked_at: string;
+    }>`
+      SELECT guest.value AS guest, uid, MIN(booked_at) AS booked_at
+      FROM t4_bookings, json_each(guests_json) AS guest
+      WHERE company_id = ${companyId} AND counts = 1
+      GROUP BY guest.value HAVING MIN(booked_at) >= ${since} ORDER BY 3 DESC, 1
+    `;
+    const calls = new Map<string, { readonly guests: Array<string>; readonly booked_at: string }>();
+    for (const { guest, uid, booked_at } of firsts) {
+      const call = calls.get(uid);
+      if (call === undefined) calls.set(uid, { guests: [guest], booked_at });
+      else call.guests.push(guest);
+    }
+    return [...calls.values()];
+  });
 
   const bookedOf = Effect.fnUntraced(function* (
     companyId: ProjectId,
@@ -461,9 +476,9 @@ const make = Effect.gen(function* () {
       ...(booked.length === 0
         ? []
         : [
-            `Booked with ${booked
+            `First calls with ${booked
               .slice(0, SHOWN_BOOKINGS)
-              .map(({ guest, booked_at }) => `${guest} (${day(booked_at)})`)
+              .map(({ guests, booked_at }) => `${guests.join(" and ")} (${day(booked_at)})`)
               .join(", ")}${booked.length > SHOWN_BOOKINGS ? " and others" : ""}.`,
           ]),
     ];
@@ -1035,13 +1050,14 @@ const make = Effect.gen(function* () {
             const bookedAt = before?.booked_at ?? (isBooked ? bookedNow : null);
             yield* sql`
               INSERT INTO t4_bookings (
-                company_id, connector_id, event_id, uid, guest, counts, booked_at, ends_at
+                company_id, connector_id, event_id, uid, guests_json, counts, booked_at, ends_at
               ) VALUES (
-                ${companyId}, ${connectorId}, ${change.eventId}, ${details.uid}, ${details.guest},
+                ${companyId}, ${connectorId}, ${change.eventId}, ${details.uid},
+                ${yield* encodePeople(details.guests)},
                 ${isBooked ? 1 : 0}, ${bookedAt}, ${details.endsAt}
               )
               ON CONFLICT (company_id, connector_id, event_id)
-              DO UPDATE SET guest = excluded.guest, counts = excluded.counts,
+              DO UPDATE SET guests_json = excluded.guests_json, counts = excluded.counts,
                 booked_at = excluded.booked_at, ends_at = excluded.ends_at
             `;
           }

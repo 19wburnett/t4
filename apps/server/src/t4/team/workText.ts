@@ -47,7 +47,7 @@ const standing = (kpi: EmployeeKpiStanding) => {
 const whatCounts = ({ how, source }: EmployeeKpiStanding) => [
   ...(source === "calendar"
     ? [
-        "T4 counts it from Google Calendar: a meeting that both the owner and someone from outside the company accepted, on the day it was booked.",
+        "T4 counts it from Google Calendar: the first meeting ever with each outside company that both it and the owner accepted, on the day it was booked. Later meetings with the same company do not count.",
       ]
     : []),
   ...(how === undefined ? [] : [`What counts: ${oneLine(how)}`]),

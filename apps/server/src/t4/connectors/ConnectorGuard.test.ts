@@ -939,7 +939,7 @@ describe("ConnectorGuard", () => {
         yield* lookAtCalendar;
         expect(yield* standing).toMatchObject({
           value: 1,
-          note: "Booked with acme.test (Dec 29).",
+          note: "First calls with acme.test (Dec 29).",
         });
 
         // The guest accepts, an older call moves, and the same call shows on another calendar.
@@ -954,7 +954,7 @@ describe("ConnectorGuard", () => {
         expect(calendar.asked).toEqual(["all", "changes"]);
         expect(yield* standing).toMatchObject({
           value: 2,
-          note: "Booked with oak.test (Dec 30), acme.test (Dec 29).",
+          note: "First calls with oak.test (Dec 30), acme.test (Dec 29).",
         });
 
         // Google lost track, and one call was deleted in the meantime.
@@ -980,6 +980,30 @@ describe("ConnectorGuard", () => {
         calendar.events = [];
         yield* TestClock.adjust("2 hours");
         expect((yield* standing).note).toContain("could not read Google Calendar since Dec 30");
+
+        // Oak is known by now, and so is Elm from before. Two people with Gmail are two, a call
+        // with two new companies is one, and Outlook's invitations have no date of their own.
+        const fresh = { created: "2026-12-30T21:00:00.000Z", updated: "2026-12-30T22:30:00.000Z" };
+        const accepted = (...addresses: ReadonlyArray<string>) => [
+          { email: "ana@example.test", self: true, responseStatus: "accepted" },
+          ...addresses.map((email) => ({ email, responseStatus: "accepted" })),
+        ];
+        calendar.events = [
+          meeting("no-answer", "sam@oak.test", later),
+          meeting("last-month", "kim@elm.test", later),
+          meeting("follow-up", "lou@oak.test", fresh),
+          meeting("customer", "kim@elm.test", fresh),
+          meeting("gmail-1", "one@gmail.com", fresh),
+          meeting("gmail-2", "two@gmail.com", fresh),
+          meeting("intro", "", { ...fresh, attendees: accepted("a@ash.test", "b@yew.test") }),
+          meeting("outlook", "x@pine.test", { ...fresh, created: "0000-12-31T00:00:00.000Z" }),
+        ];
+        yield* lookAtCalendar;
+        const { value, note } = yield* standing;
+        expect(value).toBe(6);
+        expect(note).toContain("ash.test and yew.test (Dec 30)");
+        expect(note).toContain("pine.test");
+        expect(note).not.toContain("elm.test");
 
         // Someone who may not see the calendar does not learn who is in it.
         yield* setRule("off", employeePolicyPlace(company, "mira"));

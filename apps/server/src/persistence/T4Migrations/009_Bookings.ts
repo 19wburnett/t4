@@ -14,14 +14,14 @@ export default Effect.gen(function* () {
     )
   `;
   // Events with someone from outside. booked_at stays when a call is cancelled, so one that is on
-  // again counts for the day it was first booked. uid is the same on every guest's calendar.
+  // again counts for the day it was first booked. guests_json lists who accepted. uid is the same on every guest's calendar.
   yield* sql`
     CREATE TABLE IF NOT EXISTS t4_bookings (
       company_id TEXT NOT NULL,
       connector_id TEXT NOT NULL,
       event_id TEXT NOT NULL,
       uid TEXT NOT NULL,
-      guest TEXT NOT NULL,
+      guests_json TEXT NOT NULL,
       counts INTEGER NOT NULL,
       booked_at TEXT,
       ends_at TEXT,

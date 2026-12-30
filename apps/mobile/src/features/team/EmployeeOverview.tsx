@@ -490,7 +490,7 @@ function Editor(props: {
             fullWidth
             label={
               (kpi.source === "calendar" ? "✓ " : "") +
-              m(msg("Count booked calls from Google Calendar"))
+              m(msg("Count first calls with new companies from Google Calendar"))
             }
             onPress={() => edit(key, { kpi: toggleKpiCalendar(kpi) })}
           />
