@@ -86,6 +86,21 @@ Turn on **The whole team works towards this** for the one number that matters mo
 Everyone sees how it stands, and work that brings it closer goes first. A company has
 one such number, so choosing another replaces it.
 
+For booked calls, turn on **Count booked calls from Google Calendar**. T4 then counts
+them itself, and the employee can no longer report them. A call counts once someone
+outside the company and you have both accepted a meeting on your main calendar, on the
+day that happened.
+
+- A repeating meeting counts once, and moving a call does not count it again.
+- A call that is cancelled before it takes place no longer counts.
+- All-day events do not count. To leave a meeting out, make it private in Google Calendar.
+- Calls without an invitation, such as a phone call you noted yourself, do not count.
+- People at the addresses of your connected Google accounts and company members are
+  not from outside.
+
+Under the number you see which companies the calls are with. For calls booked before you
+turned this on, T4 uses the day the event was created.
+
 Pick results, not activity. Someone measured by emails sent will send more
 emails.
 

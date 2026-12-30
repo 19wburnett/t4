@@ -44,16 +44,27 @@ const standing = (kpi: EmployeeKpiStanding) => {
   return `${value === null ? "nothing reported" : withUnit(Math.round(value * 100) / 100, unit)} of ${wanted} ${PERIODS[per]}${isMet(kpi) ? " (reached)" : ""}`;
 };
 
+const whatCounts = ({ how, source }: EmployeeKpiStanding) => [
+  ...(source === "calendar"
+    ? [
+        "T4 counts it from Google Calendar: a meeting that both the owner and someone from outside the company accepted, on the day it was booked.",
+      ]
+    : []),
+  ...(how === undefined ? [] : [`What counts: ${oneLine(how)}`]),
+];
+
 /** For everyone who works towards it, but does not report it. */
 export const focusLine = (kpi: EmployeeKpiStanding) =>
-  `${oneLine(kpi.name)}: ${standing(kpi)}.${kpi.how === undefined ? "" : ` What counts: ${oneLine(kpi.how)}`}`;
+  [`${oneLine(kpi.name)}: ${standing(kpi)}.`, ...whatCounts(kpi)].join(" ");
 
 const kpiLine = (kpi: EmployeeKpiStanding) => {
-  const { name, unit = "", counts, note, how } = kpi;
+  const { name, unit = "", counts, note, source } = kpi;
   return [
-    `- ${name}${counts === "latest" ? ` (a reading${unit === "" ? "" : ` in ${unit}`}: report where it stands)` : " (adds up: report what is new)"}: ${standing(kpi)}.`,
-    ...(how === undefined ? [] : [`What counts: ${oneLine(how)}`]),
-    ...(note === null ? [] : [`Last report: ${oneLine(note)}`]),
+    `- ${name}${source === "calendar" ? " (do not report it)" : counts === "latest" ? ` (a reading${unit === "" ? "" : ` in ${unit}`}: report where it stands)` : " (adds up: report what is new)"}: ${standing(kpi)}.`,
+    ...whatCounts(kpi),
+    ...(note === null
+      ? []
+      : [source === "calendar" ? oneLine(note) : `Last report: ${oneLine(note)}`]),
   ].join(" ");
 };
 
