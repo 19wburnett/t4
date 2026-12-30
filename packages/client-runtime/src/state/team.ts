@@ -471,7 +471,7 @@ export const newKpiDraft = (): KpiDraft => ({
 });
 
 export const kpiDraftsOf = (kpis: ReadonlyArray<EmployeeKpi>): ReadonlyArray<KpiDraft> =>
-  kpis.map(({ name, target, unit, per, better, counts, how }) => ({
+  kpis.map(({ name, target, unit, per, better, counts, how, focus, source }) => ({
     key: newKey(),
     name,
     target: withUnit(target, unit),
@@ -480,7 +480,26 @@ export const kpiDraftsOf = (kpis: ReadonlyArray<EmployeeKpi>): ReadonlyArray<Kpi
       ...(better === undefined ? {} : { better }),
       ...(counts === undefined ? {} : { counts }),
       ...(how === undefined ? {} : { how }),
+      // Said either way: one that is left out would stay as it was.
+      focus: focus === true,
+      source: source ?? "reports",
     },
+  }));
+
+/** Whether T4 counts booked calls for it, instead of the employee reporting them. */
+export const toggleKpiCalendar = (kpi: KpiDraft["kpi"]): KpiDraft["kpi"] => ({
+  ...kpi,
+  source: kpi.source === "calendar" ? "reports" : "calendar",
+});
+
+/** Makes a number the one the whole team works towards, or no longer. Only one can be. */
+export const toggleKpiFocus = (
+  drafts: ReadonlyArray<KpiDraft>,
+  key: number,
+): ReadonlyArray<KpiDraft> =>
+  drafts.map((draft) => ({
+    ...draft,
+    kpi: { ...draft.kpi, focus: draft.key === key && draft.kpi.focus !== true },
   }));
 
 /** The numbers as they were typed, or null while one is not complete. */
@@ -546,7 +565,7 @@ export function teamOverview(team: readonly TeamMember[], m: M) {
       const failed = duties.find(
         (duty) => duty.enabled && reportedScheduledRunStatus(duty) === "failed",
       );
-      const missing = board?.kpis.find((kpi) => !kpi.how);
+      const missing = board?.kpis.find((kpi) => !kpi.how && kpi.source !== "calendar");
       const gap = board?.kpis.find((kpi) => kpi.value !== null && !isKpiMet(kpi));
       const issue = failed
         ? m(msg`Failed duty · ${{ duty: failed.title }}`)

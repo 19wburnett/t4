@@ -1071,6 +1071,93 @@ describe("work of their own", () => {
     ),
   );
 
+  it.effect("does what brings the team's focus closer first, and hands Muse several at once", () =>
+    withTeam(({ team, work, briefing, muse }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const hire = (input: TeamHireInput) =>
+          team.hire(input).pipe(Effect.map(({ employeeId: id }) => ({ companyId: company, id })));
+        const calls = { name: "Calls booked", target: 5, per: "week" as const, focus: true };
+        const mira = yield* hire({ ...salesNumbers, kpis: [calls] });
+        const bids = { name: "Bids in", target: 9, per: "week" as const };
+        const otto = yield* hire({ ...bea, name: "Otto", duties: [], kpis: [bids] });
+        expect(yield* work.focus(company)).toMatchObject({ employee: mira, kpi: calls });
+
+        const add = Effect.fnUntraced(function* (
+          title: string,
+          from: "self" | "owner" | "teammate",
+          number?: string,
+          outside?: boolean,
+        ) {
+          yield* TestClock.adjust("1 second");
+          return yield* work.add(otto, { title, from, number, outside });
+        });
+        yield* add("Tidy the folder", "self");
+        yield* add("Help Bea", "teammate");
+        yield* add("Chase Oak", "self", "Bids in");
+        const leads = yield* add("Find leads", "self", "Calls booked");
+        yield* add("From a stranger", "teammate", "Calls booked", true);
+        yield* add("Owner's wish", "owner");
+        const order = work.ready(otto).pipe(Effect.map((items) => items.map(({ title }) => title)));
+        expect(yield* order).toEqual([
+          "Owner's wish",
+          "Find leads",
+          "From a stranger",
+          "Chase Oak",
+          "Help Bea",
+          "Tidy the folder",
+        ]);
+
+        const roundFor = Effect.fnUntraced(function* (item: TeamWork.WorkItem) {
+          yield* TestClock.adjust("1 second");
+          const messageId = `round-${DateTime.toEpochMillis(yield* DateTime.now)}`;
+          yield* work.beginRound(otto, { messageId, itemId: item.id });
+          const { chat } = yield* team.desk({ projectId: company, employeeId: otto.id });
+          return yield* briefing.forRun({
+            thread: {
+              id: ThreadId.make(`work:${chat!.id}`),
+              projectId: company,
+              bot: otto.id,
+            } as unknown as OrchestrationV2AppThread,
+            run: { id: RunId.make("run-9"), ordinal: 9, userMessageId: MessageId.make(messageId) },
+            session: ProviderThreadId.make("work-session"),
+            nativeId: undefined,
+            duty: false,
+            hosted: false,
+          });
+        });
+        expect(yield* roundFor(leads)).not.toContain("Muse can work on these");
+        muse.mode = "automatic";
+        const besides = (yield* roundFor(leads)).split("Next on your list:")[1]!;
+        expect(besides).toContain("Owner's wish");
+        expect(besides).toContain("Chase Oak");
+        expect(besides).not.toContain("From a stranger");
+        expect(besides).not.toContain("Tidy the folder");
+        // In a round an email led to, nothing else on the list is touched.
+        const stranger = (yield* work.ready(otto)).find(({ outside }) => outside)!;
+        expect(yield* roundFor(stranger)).not.toContain("Muse can work on these");
+
+        // Reached, it no longer comes before their own numbers.
+        yield* work.report(mira, [{ kpi: "Calls booked", value: 5, note: "Five" }]);
+        expect((yield* order).slice(0, 2)).toEqual(["Owner's wish", "Chase Oak"]);
+
+        // Changing a target does not take the focus away. Giving it to another number does.
+        const { focus: _, ...plain } = calls;
+        yield* work.changeSettings(mira, { kpis: [{ ...plain, target: 8 }] });
+        expect(yield* work.focus(company)).toMatchObject({ kpi: { target: 8 } });
+        yield* work.changeSettings(otto, { kpis: [{ ...bids, focus: true }] });
+        expect(yield* work.focus(company)).toMatchObject({ employee: otto });
+        yield* work.changeSettings(otto, { kpis: [{ ...bids, focus: false }] });
+        expect(yield* work.focus(company)).toBeNull();
+
+        // Their own ideas stop at 15. What others ask for still gets on the list.
+        for (let count = 0; count < 12; count++) yield* add(`Idea ${count}`, "self");
+        expect((yield* Effect.exit(add("One more", "self")))._tag).toBe("Failure");
+        yield* add("Asked for", "teammate");
+      }),
+    ),
+  );
+
   it("starts no round at night or on a weekend, unless the job is around the clock", () => {
     const at = (time: string) =>
       DateTime.makeZonedUnsafe(time, { timeZone: "America/Denver", adjustForTimeZone: true });

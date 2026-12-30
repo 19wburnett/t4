@@ -122,7 +122,7 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
       if (caller === undefined || caller.memberId !== undefined) {
         return yield* denied("Only a company's AI employees have a list.");
       }
-      const { employees } = yield* callersWork(yield* loadCaller());
+      const { employees, isAttended } = yield* callersWork(yield* loadCaller());
       const [self] = employees;
       if (self === undefined) return yield* denied("Only a company's AI employees have a list.");
       const team = yield* Team.Team;
@@ -143,14 +143,24 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
             );
           }
           const forOther = teammate !== undefined && teammate.id !== self.id;
+          const employee = forOther ? { companyId: self.companyId, id: teammate.id } : self;
           return {
-            employee: forOther ? { companyId: self.companyId, id: teammate.id } : self,
+            employee,
             work: {
               title: item.title,
               state: item.state,
               note: item.note,
               dueAt: yield* checkedStep(item),
-              from: forOther ? ("teammate" as const) : ("self" as const),
+              // What they note while the owner talks to them is what the owner asked for.
+              from: forOther
+                ? ("teammate" as const)
+                : isAttended
+                  ? ("owner" as const)
+                  : ("self" as const),
+              number:
+                item.number === undefined
+                  ? undefined
+                  : yield* work.numberCalled(employee, item.number).pipe(Effect.mapError(failure)),
               outside,
               ...(item.email === undefined
                 ? {}
@@ -176,7 +186,11 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
           }
           const dueAt = yield* checkedStep({ ...step, email: item.conversation ?? undefined });
           const { title, state, note } = step;
-          return { item, change: { title, state, note, dueAt, outside } };
+          const number =
+            step.number === undefined
+              ? undefined
+              : yield* work.numberCalled(item.employee, step.number).pipe(Effect.mapError(failure));
+          return { item, change: { title, state, note, dueAt, number, outside } };
         }),
       );
       yield* work

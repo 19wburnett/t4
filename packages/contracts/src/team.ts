@@ -30,9 +30,13 @@ export const EmployeeKpi = Schema.Struct({
   counts: Schema.optionalKey(Schema.Literals(["total", "latest"])),
   /** What counts and what does not, so it cannot be met without the result. */
   how: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(300))),
+  /** "calendar": T4 counts booked calls itself. Default: they report it. Left out, it stays. */
+  source: Schema.optionalKey(Schema.Literals(["reports", "calendar"])),
+  /** The number the whole team works towards. One in a company. Left out, it stays as it was. */
+  focus: Schema.optionalKey(Schema.Boolean),
 }).annotate({
   description:
-    'A result, not an activity. counts: "latest" for a reading such as a percentage. how: what counts.',
+    'A result, not an activity. counts: "latest" for a reading such as a percentage. how: what counts. focus: the one the whole team works towards. source: "calendar" has T4 count first calls with new companies from Google Calendar.',
 });
 export type EmployeeKpi = typeof EmployeeKpi.Type;
 
@@ -88,6 +92,8 @@ export const EmployeeWorkItem = Schema.Struct({
   /** When it turns to "now" by itself. */
   dueAt: Schema.NullOr(IsoDateTime),
   from: Schema.Literals(["self", "owner", "teammate", "email"]),
+  /** The number it brings closer: one of their own, or the team's focus. */
+  number: Schema.optionalKey(Schema.String),
   updatedAt: IsoDateTime,
 });
 export type EmployeeWorkItem = typeof EmployeeWorkItem.Type;

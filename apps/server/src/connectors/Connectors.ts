@@ -166,7 +166,7 @@ export class GoogleBusyError extends Schema.TaggedError<GoogleBusyError>()("Goog
 const googleFailure = (name: string, cause: unknown) => {
   const status = httpStatus(cause);
   const said = cause instanceof Error ? cause.message : String(cause);
-  if (status === 404) return new GoogleNotFoundError();
+  if (status === 404 || status === 410) return new GoogleNotFoundError();
   if (status === 429 || (status === 403 && /rate limit|quota/i.test(said))) {
     return new GoogleBusyError({ said });
   }

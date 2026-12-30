@@ -45,6 +45,7 @@ import * as DecisionQueueStore from "../policy/DecisionQueueStore.ts";
 import * as PolicyKernelService from "../policy/PolicyKernelService.ts";
 import * as ThreadNotices from "../ThreadNotices.ts";
 import { describeConnectorAction } from "./connectorAction.ts";
+import * as BookingWatch from "../team/BookingWatch.ts";
 import * as MailWatch from "../team/MailWatch.ts";
 import * as TeamWork from "../team/TeamWork.ts";
 import * as ConnectorGuard from "./ConnectorGuard.ts";
@@ -89,11 +90,29 @@ const fakeGoogle = () => {
     added: ReadonlyArray<{ id: string; threadId: string; labelIds: ReadonlyArray<string> }>;
     found: ReadonlyArray<string>;
   } = { added: [], found: [] };
+  /** What the next look at the calendar finds. "expired": Google forgot where T4 was. */
+  const calendar: {
+    events: ReadonlyArray<BookingWatch.CalendarEvent>;
+    expired: boolean;
+    asked: Array<string>;
+  } = { events: [], expired: false, asked: [] };
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+    const { pathname, searchParams } = new URL(
+      input instanceof Request ? input.url : String(input),
+    );
     switch (pathname) {
+      case "/calendar/v3/calendars/primary/events": {
+        const isChanges = searchParams.has("syncToken");
+        calendar.asked.push(isChanges ? "changes" : "all");
+        if (isChanges && calendar.expired) {
+          return new Response(JSON.stringify({ error: { message: "Sync token expired." } }), {
+            status: 410,
+          });
+        }
+        return json({ items: calendar.events, nextSyncToken: "token" });
+      }
       case "/api/google/token":
         return json({ access_token: "access", refresh_token: "refresh", expires_in: 3600 });
       case "/gmail/v1/users/me/profile":
@@ -135,7 +154,7 @@ const fakeGoogle = () => {
         return json({});
     }
   };
-  return { sent, mailbox, broker: { url: "https://broker.example.test", fetch } };
+  return { sent, mailbox, calendar, broker: { url: "https://broker.example.test", fetch } };
 };
 
 const CHATS: Record<string, object> = {
@@ -207,6 +226,9 @@ const withGuard = <A, E, R>(
     readonly linear: ConnectorId;
     readonly work: TeamWork.TeamWork["Service"];
     readonly mailbox: ReturnType<typeof fakeGoogle>["mailbox"];
+    readonly calendar: ReturnType<typeof fakeGoogle>["calendar"];
+    /** Looks once at the calendar. */
+    readonly lookAtCalendar: Effect.Success<typeof BookingWatch.make>;
     /** Looks once for new mail. */
     readonly look: Effect.Success<typeof MailWatch.make>;
     /** The messages Google sent. */
@@ -236,7 +258,7 @@ const withGuard = <A, E, R>(
   }) => Effect.Effect<A, E, R>,
 ) =>
   Effect.suspend(() => {
-    const { sent, mailbox, broker } = fakeGoogle();
+    const { sent, mailbox, calendar, broker } = fakeGoogle();
     const notices: Array<ThreadNotices.ThreadNotice> = [];
     const turn = { isAttended: true };
     const layer = Layer.merge(
@@ -288,6 +310,8 @@ const withGuard = <A, E, R>(
             CompanyBrain.CompanyBrain,
             CompanyBrain.CompanyBrain.of({
               readRecord: ({ recordId }) => Effect.succeed({ title: recordId } as never),
+              listRecords: () =>
+                Effect.succeed({ records: [{ fields: { email: "lee@partner.test" } }] } as never),
             } satisfies Partial<
               CompanyBrain.CompanyBrain["Service"]
             > as unknown as CompanyBrain.CompanyBrain["Service"]),
@@ -316,6 +340,8 @@ const withGuard = <A, E, R>(
         guard: yield* ConnectorGuard.ConnectorGuard,
         work: yield* TeamWork.TeamWork,
         mailbox,
+        calendar,
+        lookAtCalendar: yield* BookingWatch.make,
         look: yield* MailWatch.make,
         policy,
         google: google.id,
@@ -853,6 +879,138 @@ describe("ConnectorGuard", () => {
           expect(Option.getOrThrow(looked).decisionNote).toMatch(note);
         }),
       ),
+  );
+
+  it.effect("counts a call once both sides accepted it, and takes nobody's word for it", () =>
+    withGuard(({ work, calendar, lookAtCalendar, setRule }) =>
+      Effect.gen(function* () {
+        const now = "2026-12-30T18:00:00.000Z";
+        yield* TestClock.setTime(Date.parse(now));
+        const mira = { companyId: company, id: "mira" as never };
+        const calls = {
+          name: "Calls booked",
+          target: 5,
+          per: "week" as const,
+          source: "calendar" as const,
+        };
+        yield* work.changeSettings(mira, { kpis: [calls] });
+        const standing = work.board(mira).pipe(Effect.map(({ kpis }) => kpis[0]!));
+        expect(yield* standing).toMatchObject({ value: null });
+        expect(
+          (yield* Effect.exit(
+            work.report(mira, [{ kpi: "Calls booked", value: 9, note: "Trust me" }]),
+          ))._tag,
+        ).toBe("Failure");
+
+        const meeting = (
+          id: string,
+          guest: string,
+          more: Partial<BookingWatch.CalendarEvent> & {
+            readonly theirs?: string;
+            readonly ours?: string;
+          } = {},
+        ): BookingWatch.CalendarEvent => {
+          const { theirs = "accepted", ours = "accepted", ...event } = more;
+          return {
+            id,
+            iCalUID: `${id}@google.com`,
+            status: "confirmed",
+            created: "2026-12-29T16:00:00.000Z",
+            updated: "2026-12-29T17:00:00.000Z",
+            end: { dateTime: "2027-01-05T10:00:00-07:00" },
+            attendees: [
+              { email: "ana@example.test", self: true, responseStatus: ours },
+              { email: guest, responseStatus: theirs },
+            ],
+            ...event,
+          };
+        };
+        calendar.events = [
+          meeting("booked", "Dana@Acme.test"),
+          meeting("last-month", "kim@elm.test", { created: "2026-12-01T16:00:00.000Z" }),
+          meeting("no-answer", "sam@oak.test", { theirs: "needsAction" }),
+          meeting("cold-invite", "ad@spam.test", { ours: "needsAction" }),
+          meeting("colleague", "bo@example.test"),
+          meeting("member", "someone@partner.test"),
+          meeting("private", "dr@clinic.test", { visibility: "private" }),
+          meeting("all-day", "fair@expo.test", { end: { date: "2027-01-06" } }),
+          meeting("one-of-many", "jo@weekly.test", { recurringEventId: "weekly" }),
+        ];
+        yield* lookAtCalendar;
+        expect(yield* standing).toMatchObject({
+          value: 1,
+          note: "First calls with acme.test (Dec 29).",
+        });
+
+        // The guest accepts, an older call moves, and the same call shows on another calendar.
+        yield* TestClock.adjust("1 hour");
+        const later = { updated: "2026-12-30T18:30:00.000Z" };
+        calendar.events = [
+          meeting("no-answer", "sam@oak.test", later),
+          meeting("last-month", "kim@elm.test", { ...later, created: "2026-12-01T16:00:00.000Z" }),
+          meeting("copy", "dana@acme.test", { ...later, iCalUID: "booked@google.com" }),
+        ];
+        yield* lookAtCalendar;
+        expect(calendar.asked).toEqual(["all", "changes"]);
+        expect(yield* standing).toMatchObject({
+          value: 2,
+          note: "First calls with oak.test (Dec 30), acme.test (Dec 29).",
+        });
+
+        // Google lost track, and one call was deleted in the meantime.
+        calendar.expired = true;
+        calendar.events = [meeting("booked", "dana@acme.test")];
+        yield* lookAtCalendar;
+        expect(yield* standing).toMatchObject({ value: 1 });
+        calendar.expired = false;
+
+        // Once it took place, clearing it off the calendar does not undo it.
+        const today = { ...later, end: { dateTime: "2026-12-30T19:30:00Z" } };
+        calendar.events = [meeting("today", "pat@fir.test", today)];
+        yield* lookAtCalendar;
+        expect(yield* standing).toMatchObject({ value: 2 });
+        yield* TestClock.adjust("1 hour");
+        calendar.events = [{ id: "today", status: "cancelled" }];
+        yield* lookAtCalendar;
+        expect(yield* standing).toMatchObject({ value: 2 });
+        // One that is called off before was no call.
+        calendar.events = [{ id: "booked", status: "cancelled" }];
+        yield* lookAtCalendar;
+        expect(yield* standing).toMatchObject({ value: 1 });
+        calendar.events = [];
+        yield* TestClock.adjust("2 hours");
+        expect((yield* standing).note).toContain("could not read Google Calendar since Dec 30");
+
+        // Oak is known by now, and so is Elm from before. Two people with Gmail are two, a call
+        // with two new companies is one, and Outlook's invitations have no date of their own.
+        const fresh = { created: "2026-12-30T21:00:00.000Z", updated: "2026-12-30T22:30:00.000Z" };
+        const accepted = (...addresses: ReadonlyArray<string>) => [
+          { email: "ana@example.test", self: true, responseStatus: "accepted" },
+          ...addresses.map((email) => ({ email, responseStatus: "accepted" })),
+        ];
+        calendar.events = [
+          meeting("no-answer", "sam@oak.test", later),
+          meeting("last-month", "kim@elm.test", later),
+          meeting("follow-up", "lou@oak.test", fresh),
+          meeting("customer", "kim@elm.test", fresh),
+          meeting("gmail-1", "one@gmail.com", fresh),
+          meeting("gmail-2", "two@gmail.com", fresh),
+          meeting("intro", "", { ...fresh, attendees: accepted("a@ash.test", "b@yew.test") }),
+          meeting("outlook", "x@pine.test", { ...fresh, created: "0000-12-31T00:00:00.000Z" }),
+        ];
+        yield* lookAtCalendar;
+        const { value, note } = yield* standing;
+        expect(value).toBe(6);
+        expect(note).toContain("ash.test and yew.test (Dec 30)");
+        expect(note).toContain("pine.test");
+        expect(note).not.toContain("elm.test");
+
+        // Someone who may not see the calendar does not learn who is in it.
+        yield* setRule("off", employeePolicyPlace(company, "mira"));
+        yield* lookAtCalendar;
+        expect(yield* standing).toMatchObject({ value: null });
+      }),
+    ),
   );
 
   it.effect("brings an answer to whoever wrote, and lets it decide nothing else", () =>
