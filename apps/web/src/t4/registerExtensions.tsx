@@ -1,8 +1,6 @@
 import { msg } from "gt-react";
 
-import { ArtifactsSidebarLink } from "../components/artifacts/ArtifactsSidebarLink";
-import { EmailSidebarLink } from "../components/email/EmailSidebarLink";
-import { OverviewSidebarLink } from "../components/team/OverviewSidebarLink";
+import { SidebarQuickLinks } from "../components/sidebar/SidebarQuickLinks";
 import { NeedsYouLink } from "../components/team/NeedsYouLink";
 import { SidebarTeam } from "../components/team/SidebarTeam";
 import { t4ExtensionSlots } from "./T4ExtensionSlots";
@@ -25,26 +23,10 @@ t4ExtensionSlots.register("sidebar-section", {
   render: ({ pathname }) => <NeedsYouLink pathname={pathname} />,
 });
 t4ExtensionSlots.register("sidebar-section", {
-  id: "t4.email",
+  id: "t4.quick-links",
   placement: "above-projects",
-  label: msg("Email"),
-  order: 30,
-  isVisible: ({ isSearchingThreads }) => !isSearchingThreads,
-  render: ({ pathname }) => <EmailSidebarLink pathname={pathname} />,
-});
-t4ExtensionSlots.register("sidebar-section", {
-  id: "t4.team.overview",
-  placement: "above-projects",
+  label: msg("Quick links"),
   order: 15,
-  label: msg("Overview"),
   isVisible: ({ isSearchingThreads }) => !isSearchingThreads,
-  render: ({ pathname }) => <OverviewSidebarLink pathname={pathname} />,
-});
-t4ExtensionSlots.register("sidebar-section", {
-  id: "t4.artifacts.library",
-  placement: "above-projects",
-  order: 100,
-  label: msg("Artifacts"),
-  isVisible: ({ isSearchingThreads }) => !isSearchingThreads,
-  render: ({ pathname }) => <ArtifactsSidebarLink pathname={pathname} />,
+  render: ({ pathname }) => <SidebarQuickLinks pathname={pathname} />,
 });

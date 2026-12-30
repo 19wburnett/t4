@@ -32,7 +32,7 @@ People see a slide deck without its speaker notes and hidden slides. The downloa
 
 ## Find an artifact
 
-**Artifacts** in the sidebar lists the artifacts of every machine you are connected to, newest first. You can also open it from the command palette.
+The **Artifacts** icon in the sidebar lists the artifacts of every machine you are connected to, newest first. You can also open it from the command palette.
 
 In a chat, the right panel's **Artifacts** tab lists that chat's artifacts. Below them are the other files the agent wrote. Those are not copied, so press **Keep** on one you want to hold on to.
 

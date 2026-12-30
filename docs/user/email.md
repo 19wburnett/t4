@@ -5,7 +5,7 @@ Read your Gmail in T4 and hand an email to an agent without copying anything.
 ## Open your mail
 
 [Connect Google](./connectors.md#google) once, on any machine you use T4 with.
-**Email** then appears in the sidebar. It is Gmail itself, not a copy: what you
+An **Email** icon then appears in the sidebar. It is Gmail itself, not a copy: what you
 read, archive or answer here is the same everywhere else you use Gmail.
 
 - **Primary** shows the mail Gmail sorts as personal and important.
