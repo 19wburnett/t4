@@ -19,7 +19,8 @@ const LADDER_MS = [5 * MINUTE_MS, 15 * MINUTE_MS, 30 * MINUTE_MS];
 const TOO_LATE_MS = 12 * 60 * MINUTE_MS;
 /** What broke off longer than this before the server started, somebody has dealt with by now. */
 const BEFORE_START_MS = 60 * MINUTE_MS;
-const RUNS_BACK = 30;
+/** Enough for half a busy day: a try that is out of sight would be allowed once more. */
+const RUNS_BACK = 150;
 
 const BROKE_OFF =
   "The provider broke off before this was finished. Look first at what you already did, so nothing happens twice, then do the rest.";
@@ -48,18 +49,28 @@ export const make = Effect.gen(function* () {
   const tasks = yield* ScheduledTaskService.ScheduledTaskService;
   const random = yield* SecureRandom.SecureRandom;
   const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
-  /** Chats with something left to start again, and the run after which nothing changed yet. */
-  const open = new Map<ThreadId, { readonly runId: RunId | null; readonly lookAt: number }>();
+  /** The run up to which a chat's history was read, and when something in it comes due. */
+  const read = new Map<ThreadId, { readonly runId: RunId | null; readonly lookAt: number }>();
 
   /**
    * What broke off and was not taken up since. The chat's own history says how often it was tried,
    * so a restart gives nobody more tries. A run the owner stopped did not fail, and once they wrote
    * themselves and got an answer, what came before is settled.
    */
-  const brokenOff = Effect.fn("Recovery.brokenOff")(function* (chat: OrchestrationV2ThreadShell) {
+  const brokenOff = Effect.fn("Recovery.brokenOff")(function* (
+    chat: OrchestrationV2ThreadShell,
+    now: number,
+  ) {
     const { runs } = yield* threads.getThreadRecords(chat.id, ["runs"], {
       latestRunLimit: RUNS_BACK,
     });
+    const isWorthALook = runs.some(
+      ({ status, completedAt }) =>
+        status === "failed" &&
+        completedAt !== null &&
+        now - DateTime.toEpochMillis(completedAt) <= TOO_LATE_MS,
+    );
+    if (!isWorthALook) return [];
     const runIds = runs.map(({ id }) => id);
     const { messages, turnItems } = yield* threads.getThreadRecords(
       chat.id,
@@ -91,7 +102,8 @@ export const make = Effect.gen(function* () {
         run.manualContinuationOfRunId ??
         run.restartContinuationOfRunId;
       const continued = [...found.values()].find((one) => one.run.id === continues);
-      const message = continued?.message ?? messages.find(({ id }) => id === run.userMessageId);
+      const ownMessage = messages.find(({ id }) => id === run.userMessageId);
+      const message = continued?.message ?? ownMessage;
       if (message === undefined) continue;
       const isOfDuty =
         message.scheduledTaskId !== undefined ||
@@ -99,14 +111,15 @@ export const make = Effect.gen(function* () {
       if (isOfDuty) ofDuties.add(run.id);
       const key = keyOf(message);
       if (run.status !== "failed" || run.completedAt === null) {
-        // A duty is in the owner's name too, but they did not write it.
-        if (
-          run.status === "completed" &&
-          message.createdBy === "user" &&
-          message.scheduledTaskId === undefined
-        ) {
-          found.clear();
-        }
+        // They may also have written while something else was going on. A duty is in the owner's
+        // name too, but they did not write it, and neither did a server continuation.
+        const ownerWrote = [
+          ...(ownMessage === undefined ? [] : [ownMessage]),
+          ...messages.filter(({ runId }) => runId === run.id),
+        ].some(
+          ({ createdBy, scheduledTaskId }) => createdBy === "user" && scheduledTaskId === undefined,
+        );
+        if (run.status === "completed" && ownerWrote) found.clear();
         // Done, stopped by the owner, or still going on.
         found.delete(key);
         continue;
@@ -172,12 +185,12 @@ export const make = Effect.gen(function* () {
    */
   return Effect.fn("Recovery.resume")(function* (chat: OrchestrationV2ThreadShell) {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const known = open.get(chat.id);
-    if (known === undefined && chat.status !== "failed") return false;
-    // Reading the history costs more than a look, and until then nothing in it can come due.
+    const known = read.get(chat.id);
+    // Reading the history costs more than a look, so it is read once after each run. How the last
+    // one ended is not enough: a duty that went well hides one that broke off just before.
     if (known !== undefined && known.runId === chat.latestRunId && now < known.lookAt) return false;
     let lookAt = Number.POSITIVE_INFINITY;
-    for (const one of yield* brokenOff(chat)) {
+    for (const one of yield* brokenOff(chat, now)) {
       const wait = LADDER_MS[one.times - 1];
       if (
         wait === undefined ||
@@ -199,11 +212,10 @@ export const make = Effect.gen(function* () {
         continue;
       }
       // Noted first: until its run shows up here, starting it once more could do it twice.
-      open.set(chat.id, { runId: chat.latestRunId, lookAt: Number.POSITIVE_INFINITY });
+      read.set(chat.id, { runId: chat.latestRunId, lookAt: Number.POSITIVE_INFINITY });
       if (yield* startAgain(chat, one)) return true;
     }
-    if (chat.status !== "failed" && lookAt === Number.POSITIVE_INFINITY) open.delete(chat.id);
-    else open.set(chat.id, { runId: chat.latestRunId, lookAt });
+    read.set(chat.id, { runId: chat.latestRunId, lookAt });
     return false;
   });
 });
