@@ -39,6 +39,9 @@ import {
 } from "./serviceProtocol.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
 
+// Ten minutes of unanswered 30-second requests; removing a 19 GB backup has taken over five.
+const UPDATE_REQUEST_RETRIES = 19;
+
 export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLauncherClientError>()(
   "ServiceLauncherClientError",
   {
@@ -471,6 +474,16 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
               )
             : Effect.die("service launcher returned an impossible update response"),
       ),
+      // Older launchers, which updates never replace, answer nothing while they remove the last
+      // update's database backup, then drop or refuse the requests that waited too long.
+      Effect.retry({
+        while: (error) =>
+          error._tag === "ServiceLauncherRejectedError"
+            ? error.reason.endsWith("Retry the update.")
+            : error.operation === "timeout",
+        times: UPDATE_REQUEST_RETRIES,
+        schedule: Schedule.spaced("1 second"),
+      }),
     );
 
   const pending = context?.update?.status === "pending" ? context.update : undefined;

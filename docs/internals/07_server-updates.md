@@ -65,11 +65,15 @@ restarts never depend on npm cache eviction or a moving tag.
    through service restarts in case the old version cannot open the restore. Mark it `.retained`
    only after recording the outcome.
    The next valid update request reclaims it even if a reinstall cleared the update record.
+   Removing a snapshot can take minutes, so it never holds up the launcher's replies. Launchers from
+   before this stay silent meanwhile, and updates do not replace them, so the server asks again.
 
 ## Client acknowledgement
 
 An accepted update RPC is only pending. Clients correlate the launcher's update ID with the
-reconnected ready state to distinguish commit from rollback. Desktop updates use a two-phase handoff
+reconnected ready state to distinguish commit from rollback. A client that lost the progress
+stream has no update ID and cannot tell a handoff from a failure, so the server republishes ready
+with an update it gave up on. Desktop updates use a two-phase handoff
 (prepare token while connected, commit after receiving it) because installing stops the bundled
 backend.
 

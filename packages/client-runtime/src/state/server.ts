@@ -417,12 +417,20 @@ export function matchesServerUpdateReadyEvent(
     : event.payload.updateOutcome?.id === result.updateId;
 }
 
+/** Without an updateId the progress stream was lost, so the update may have failed unseen. */
+function lostUpdateFailure(result: ServerSelfUpdateResult, event: ServerLifecycleStreamReadyEvent) {
+  const failure = event.payload.updateFailure;
+  return result.updateId === undefined && failure?.targetVersion === result.targetVersion
+    ? failure
+    : undefined;
+}
+
 /**
  * `acceptedAt` is the `ready.at` of the process that accepted the update. A launcher host
  * that comes back as any other process ends the wait, so validation can reject a missing
  * or foreign outcome instead of timing out.
  */
-function matchesServerUpdateResumeEvent(
+export function matchesServerUpdateResumeEvent(
   result: ServerSelfUpdateResult,
   event: ServerLifecycleStreamReadyEvent,
   acceptedAt?: string,
@@ -430,6 +438,7 @@ function matchesServerUpdateResumeEvent(
   return (
     (result.method === "desktop-app" && result.desktopUpdateToken !== undefined) ||
     matchesServerUpdateReadyEvent(result, event) ||
+    lostUpdateFailure(result, event) !== undefined ||
     (result.updateId !== undefined && acceptedAt !== undefined && event.payload.at !== acceptedAt)
   );
 }
@@ -438,6 +447,16 @@ export function validateServerUpdateReadyEvent(
   result: ServerSelfUpdateResult,
   event: ServerLifecycleStreamReadyEvent,
 ): Effect.Effect<void, ServerUpdateTerminalError> {
+  const lost = lostUpdateFailure(result, event);
+  if (lost !== undefined) {
+    return Effect.fail(
+      new ServerUpdateTerminalError({
+        targetVersion: result.targetVersion,
+        status: "failed",
+        reason: lost.reason,
+      }),
+    );
+  }
   if (result.updateId === undefined) return Effect.void;
   const reported = event.payload.updateOutcome;
   const outcome = reported?.id === result.updateId ? reported : undefined;

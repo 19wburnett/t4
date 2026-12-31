@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import type { ServerUpdateRefusal } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -28,6 +29,7 @@ import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
 import { UptimeHistory } from "./alwaysOn.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
@@ -187,7 +189,11 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   );
   yield* secrets.set("environment-uptime", alwaysOnHistory);
   const refusedUpdates = yield* SubscriptionRef.make<ReadonlyArray<ServerUpdateRefusal>>([]);
+  const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents.pipe(
+    Effect.provide(ServerLifecycleEvents.layer),
+  );
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
+    Effect.provideService(ServerLifecycleEvents.ServerLifecycleEvents, lifecycleEvents),
     Effect.provideService(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -212,7 +218,7 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
       ),
     ),
   );
-  return { selfUpdate, refusedUpdates, order, urls, baseDir, preflightProtocols };
+  return { selfUpdate, refusedUpdates, lifecycleEvents, order, urls, baseDir, preflightProtocols };
 });
 
 it.layer(NodeServices.layer)("server self update", (it) => {
@@ -380,6 +386,45 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       );
       yield* Deferred.succeed(accepted, "launcher-id");
       expect((yield* Fiber.join(first)).updateId).toBe("launcher-id");
+    }),
+  );
+
+  it.effect("tells reconnecting clients an update failed until the next one starts", () =>
+    Effect.gen(function* () {
+      let launcherAnswers = false;
+      const { selfUpdate, lifecycleEvents } = yield* makeHarness({
+        requestUpdate: () =>
+          launcherAnswers
+            ? Effect.succeed("launcher-id")
+            : Effect.fail(
+                new ServiceLauncherClient.ServiceLauncherClientError({ operation: "timeout" }),
+              ),
+      });
+      yield* lifecycleEvents.publish({
+        version: 1,
+        type: "ready",
+        payload: {
+          at: "2026-01-01T00:00:00.000Z",
+          environment: {
+            environmentId: EnvironmentId.make("environment-1"),
+            label: "Host",
+            platform: { os: "linux", arch: "x64" },
+            serverVersion: "1.0.0",
+            capabilities: { repositoryIdentity: true },
+          },
+        },
+      });
+      const failure = lifecycleEvents.snapshot.pipe(
+        Effect.map(({ events }) =>
+          events.flatMap((event) => (event.type === "ready" ? [event.payload.updateFailure] : [])),
+        ),
+      );
+
+      const error = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
+      expect(yield* failure).toEqual([{ targetVersion: "1.1.0", reason: error.reason }]);
+      launcherAnswers = true;
+      yield* selfUpdate.update({ targetVersion: "1.1.0" });
+      expect(yield* failure).toEqual([undefined]);
     }),
   );
 
