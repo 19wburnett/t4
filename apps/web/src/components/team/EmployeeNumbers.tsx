@@ -1,5 +1,6 @@
 import {
   isKpiMet,
+  kpiSourceText,
   kpiStandingText,
   type KpiDraft,
   kpiDraftsOf,
@@ -42,6 +43,7 @@ export function NumberRow({
   const m = useMessages();
   const locale = useLocale();
   const met = isKpiMet(kpi);
+  const source = kpiSourceText(kpi, m);
   const { value, target, better } = kpi;
   const filled =
     value === null
@@ -64,12 +66,12 @@ export function NumberRow({
               <T>Team focus</T>
             </span>
           ) : null}
-          {kpi.source === "calendar" ? (
+          {source === null ? null : (
             <span className="text-xs text-muted-foreground">
               {" · "}
-              <T>From Google Calendar</T>
+              {source}
             </span>
-          ) : null}
+          )}
         </span>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {kpiStandingText(kpi, locale, m)}

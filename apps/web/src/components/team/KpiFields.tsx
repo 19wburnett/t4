@@ -1,8 +1,9 @@
 import {
+  COUNTED_BY_T4,
   type KpiDraft,
   newKpiDraft,
-  toggleKpiCalendar,
   toggleKpiFocus,
+  toggleKpiSource,
 } from "@t3tools/client-runtime/state/team";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
@@ -107,13 +108,15 @@ export function KpiFields(props: {
                     onCheckedChange={() => onChange(toggleKpiFocus(drafts, key))}
                   />
                 </label>
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <T>Count first calls with new companies from Google Calendar</T>
-                  <Switch
-                    checked={kpi.source === "calendar"}
-                    onCheckedChange={() => change(key, { kpi: toggleKpiCalendar(kpi) })}
-                  />
-                </label>
+                {COUNTED_BY_T4.map(({ source, label }) => (
+                  <label key={source} className="flex items-center justify-between gap-3 text-sm">
+                    {m(label)}
+                    <Switch
+                      checked={kpi.source === source}
+                      onCheckedChange={() => change(key, { kpi: toggleKpiSource(kpi, source) })}
+                    />
+                  </label>
+                ))}
               </li>
             );
           })}

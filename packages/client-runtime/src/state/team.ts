@@ -1,6 +1,6 @@
 import { AuthFilesystemReadScope, sessionGrantsScope } from "@t3tools/contracts/auth";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { msg, type M } from "gt-i18n";
+import { msg, type M, type Msg } from "gt-i18n";
 import type { createServerEnvironmentAtoms } from "./server.ts";
 import { sessionDeniesScope, type createEnvironmentSessionAtoms } from "./session.ts";
 import type { createEnvironmentThreadShellAtoms } from "./threadShell.ts";
@@ -11,7 +11,12 @@ import {
   type CompanyBrainRecordSummary,
 } from "@t3tools/contracts/companyBrain";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
-import type { EmployeeBoard, EmployeeKpi, EmployeeKpiStanding } from "@t3tools/contracts/team";
+import type {
+  EmployeeBoard,
+  EmployeeKpi,
+  EmployeeKpiStanding,
+  EmployeeWorkItem,
+} from "@t3tools/contracts/team";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { reportedScheduledRunStatus, type ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import {
@@ -486,11 +491,50 @@ export const kpiDraftsOf = (kpis: ReadonlyArray<EmployeeKpi>): ReadonlyArray<Kpi
     },
   }));
 
-/** Whether T4 counts booked calls for it, instead of the employee reporting them. */
-export const toggleKpiCalendar = (kpi: KpiDraft["kpi"]): KpiDraft["kpi"] => ({
+type KpiSource = NonNullable<EmployeeKpi["source"]>;
+
+/** What T4 can count itself, so nobody grades their own work. */
+export const COUNTED_BY_T4: ReadonlyArray<{
+  readonly source: Exclude<KpiSource, "reports">;
+  readonly label: string | Msg;
+}> = [
+  {
+    source: "calendar",
+    label: msg("Count first calls with new companies from Google Calendar"),
+  },
+  { source: "pull_requests", label: msg("Count merged pull requests from their chats") },
+  { source: "email_answers", label: msg("Count people who answered their emails") },
+];
+
+/** Whether T4 counts it that way, instead of the employee reporting it. */
+export const toggleKpiSource = (kpi: KpiDraft["kpi"], source: KpiSource): KpiDraft["kpi"] => ({
   ...kpi,
-  source: kpi.source === "calendar" ? "reports" : "calendar",
+  source: kpi.source === source ? "reports" : source,
 });
+
+/** Where a number comes from, or null when the employee reports it. */
+export function kpiSourceText({ source }: Pick<EmployeeKpi, "source">, m: M): string | null {
+  switch (source) {
+    case "calendar":
+      return m(msg("From Google Calendar"));
+    case "pull_requests":
+      return m(msg("From pull requests"));
+    case "email_answers":
+      return m(msg("From email"));
+    default:
+      return null;
+  }
+}
+
+/** What is special about an item: an experiment, or finished work and whether someone checked it. */
+export function workItemMark(
+  { check, experiment }: Pick<EmployeeWorkItem, "check" | "experiment">,
+  m: M,
+): string | null {
+  if (check === "passed") return m(msg("Checked"));
+  if (check === "due") return m(msg("Not checked yet"));
+  return experiment ? m(msg("Experiment")) : null;
+}
 
 /** Makes a number the one the whole team works towards, or no longer. Only one can be. */
 export const toggleKpiFocus = (
@@ -565,7 +609,9 @@ export function teamOverview(team: readonly TeamMember[], m: M) {
       const failed = duties.find(
         (duty) => duty.enabled && reportedScheduledRunStatus(duty) === "failed",
       );
-      const missing = board?.kpis.find((kpi) => !kpi.how && kpi.source !== "calendar");
+      const reports = board?.kpis.filter(({ source = "reports" }) => source === "reports");
+      const missing = reports?.find((kpi) => !kpi.how);
+      const silent = board?.kpis.find((kpi) => kpi.value === null);
       const gap = board?.kpis.find((kpi) => kpi.value !== null && !isKpiMet(kpi));
       const issue = failed
         ? m(msg`Failed duty · ${{ duty: failed.title }}`)
@@ -573,10 +619,12 @@ export function teamOverview(team: readonly TeamMember[], m: M) {
           ? m(msg("Set a target"))
           : gap
             ? m(msg`Review · ${{ metric: gap.name }}`)
-            : missing
-              ? m(msg`Define what counts · ${{ metric: missing.name }}`)
-              : null;
-      return issue ? [{ member, issue, rank: failed ? 0 : gap ? 1 : 2 }] : [];
+            : silent
+              ? m(msg`No number yet · ${{ metric: silent.name }}`)
+              : missing
+                ? m(msg`Define what counts · ${{ metric: missing.name }}`)
+                : null;
+      return issue ? [{ member, issue, rank: failed ? 0 : gap || silent ? 1 : 2 }] : [];
     })
     .sort((a, b) => a.rank - b.rank);
   const changes = team

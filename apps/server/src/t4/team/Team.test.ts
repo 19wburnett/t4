@@ -18,6 +18,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { type ScheduledTask, ScheduledTaskError } from "@t3tools/contracts/scheduledTask";
 import type { TeamHireInput } from "@t3tools/contracts/team";
 import type { MuseCompanyGrant } from "@t3tools/contracts/muse";
@@ -25,6 +26,7 @@ import * as AgentBridgeHub from "@t3tools/provider-agent-bridge/server/AgentBrid
 import { employeePolicyPlace, readEmployeeFile } from "@t3tools/shared/companyTeam";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -109,6 +111,11 @@ const withTeam = <A, E>(
     };
     readonly fail: { launch?: true; duty?: string; stop?: true };
     readonly muse: { mode: MuseCompanyGrant["mode"] };
+    readonly providers: Array<ServerProvider>;
+    /** What a chat's last run was, for a look at how it ended. */
+    readonly ended: Map<string, { runs: Array<object>; messages: Array<object> }>;
+    /** Duties that were started by hand. */
+    readonly ran: Array<string>;
   }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
@@ -127,6 +134,9 @@ const withTeam = <A, E>(
     };
     const fail: { launch?: true; duty?: string; stop?: true } = {};
     const muse: { mode: MuseCompanyGrant["mode"] } = { mode: "off" };
+    const providers: Array<ServerProvider> = [];
+    const ended = new Map<string, { runs: Array<object>; messages: Array<object> }>();
+    const ran: Array<string> = [];
     const layerBridge = Layer.effect(
       AgentBridgeHub.AgentBridgeHub,
       Effect.map(AgentBridgeHub.AgentBridgeHub, (hub) =>
@@ -182,7 +192,7 @@ const withTeam = <A, E>(
           Layer.succeed(
             ProviderRegistry.ProviderRegistry,
             ProviderRegistry.ProviderRegistry.of({
-              getProviders: Effect.succeed([]),
+              getProviders: Effect.sync(() => [...providers]),
             } satisfies Partial<
               ProviderRegistry.ProviderRegistry["Service"]
             > as unknown as ProviderRegistry.ProviderRegistry["Service"]),
@@ -200,7 +210,17 @@ const withTeam = <A, E>(
             ThreadManagementService.ThreadManagementService,
             ThreadManagementService.ThreadManagementService.of({
               getThreadShell: (id) => Effect.sync(() => shellOf(id)),
-              getThreadRecords: () => Effect.succeed({ thread: {}, subagents: [] } as never),
+              getThreadRecords: (id) =>
+                Effect.sync(
+                  () =>
+                    ({
+                      thread: {},
+                      subagents: [],
+                      runs: [],
+                      messages: [],
+                      ...ended.get(id),
+                    }) as never,
+                ),
               listProjectThreads: () =>
                 Effect.sync(() =>
                   [...chats.keys()].filter((id) => chats.get(id)?.live).map((id) => shellOf(id)!),
@@ -210,6 +230,7 @@ const withTeam = <A, E>(
                   sent.push(input);
                   return {} as never;
                 }),
+              isProviderInstanceEnabledForProject: () => Effect.succeed(true),
               stopDelegatedTasks: ({ threadId }) =>
                 Effect.sync(() => {
                   if (fail.stop !== true) chats.get(threadId)!.busy = false;
@@ -225,6 +246,9 @@ const withTeam = <A, E>(
                   }
                   if (command.type === "thread.unarchive") chat.archivedAt = null;
                   if (command.type === "thread.stop") chat.live = false;
+                  if (command.type === "thread.model-selection.set") {
+                    Object.assign(chat, { modelSelection: command.modelSelection });
+                  }
                   if (command.type === "thread.metadata.update" && command.title !== undefined) {
                     chat.title = command.title;
                   }
@@ -284,7 +308,7 @@ const withTeam = <A, E>(
                   ? Effect.fail(new ScheduledTaskError({ message: "No." }))
                   : Effect.sync(() => {
                       const id = ScheduledTaskId.make(`task-${tasks.size + 1}`);
-                      const task = { ...input, id } as unknown as ScheduledTask;
+                      const task = { nextRunAt: null, ...input, id } as unknown as ScheduledTask;
                       tasks.set(id, task);
                       return { task };
                     }),
@@ -293,6 +317,11 @@ const withTeam = <A, E>(
                   const task = { ...tasks.get(id)!, enabled };
                   tasks.set(id, task);
                   return { task };
+                }),
+              runNow: ({ id }) =>
+                Effect.sync(() => {
+                  ran.push(tasks.get(id)!.title);
+                  return {} as never;
                 }),
               delete: ({ id }) =>
                 Effect.sync(() => {
@@ -305,7 +334,7 @@ const withTeam = <A, E>(
           ),
         ),
       ),
-      Layer.provide(
+      Layer.provideMerge(
         Layer.mergeAll(
           Layer.succeed(
             ProjectService.ProjectService,
@@ -326,6 +355,10 @@ const withTeam = <A, E>(
                         companyProjectId: id === codebase ? company : null,
                       }) as unknown as OrchestrationProjectShell,
                 ),
+              listShells: () =>
+                Effect.succeed([
+                  { id: company, isCompany: true } as unknown as OrchestrationProjectShell,
+                ]),
             } satisfies Partial<
               ProjectService.ProjectService["Service"]
             > as unknown as ProjectService.ProjectService["Service"]),
@@ -379,6 +412,9 @@ const withTeam = <A, E>(
         history,
         fail,
         muse,
+        providers,
+        ended,
+        ran,
       });
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -1111,7 +1147,7 @@ describe("work of their own", () => {
         const roundFor = Effect.fnUntraced(function* (item: TeamWork.WorkItem) {
           yield* TestClock.adjust("1 second");
           const messageId = `round-${DateTime.toEpochMillis(yield* DateTime.now)}`;
-          yield* work.beginRound(otto, { messageId, itemId: item.id });
+          yield* work.beginRound(otto, { messageId, itemId: item.id, kind: "work" });
           const { chat } = yield* team.desk({ projectId: company, employeeId: otto.id });
           return yield* briefing.forRun({
             thread: {
@@ -1166,7 +1202,316 @@ describe("work of their own", () => {
     expect(WorkRounds.isWorkingTime(at("2026-12-28T19:00:00"), "workdays")).toBe(false);
     expect(WorkRounds.isWorkingTime(at("2026-12-27T12:00:00"), "workdays")).toBe(false);
     expect(WorkRounds.isWorkingTime(at("2026-12-27T03:00:00"), "always")).toBe(true);
+    // A day's rounds are spread over it, so there are some left in the afternoon.
+    const soFar = (time: string) =>
+      WorkRounds.roundsByNow(at(time), {
+        roundsPerDay: 16,
+        newEmailsPerDay: 0,
+        hours: "workdays",
+        mailSearch: null,
+      });
+    expect(
+      ["07:00", "08:00", "13:00", "18:59"].map((time) => soFar(`2026-12-28T${time}:00`)),
+    ).toEqual([1, 2, 9, 16]);
   });
+
+  it.effect("goes on with another model when the provider is at its limit, and back later", () =>
+    withTeam(({ team, work, look, chats, sent, providers, ended, tasks, ran }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const provider = (instanceId: string, driver: string) =>
+          ({
+            instanceId,
+            driver,
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            models: [{ slug: `${instanceId}-model`, isDefault: true }],
+          }) as unknown as ServerProvider;
+        providers.push(
+          provider("museBot", "agentBridge"),
+          provider("gemini", "antigravity"),
+          provider("claudeAgent", "claudeAgent"),
+        );
+        const { employeeId, threadId } = yield* team.hire(bea);
+        const mira = { companyId: company, id: employeeId };
+        const chat = chats.get(threadId)!;
+        const runs: Array<object> = [];
+        const messages: Array<object> = [];
+        const turnItems: Array<object> = [];
+        ended.set(threadId, { runs, messages, turnItems } as never);
+        /** A turn in her chat, on the model the chat is on then. */
+        const turn = Effect.fnUntraced(function* (
+          status: "completed" | "failed" | "cancelled",
+          message: object,
+          failure = "usage_limit",
+          fields: object = {},
+        ) {
+          const at = yield* DateTime.now;
+          const id = `run-${runs.length + 1}`;
+          const rootNodeId = `${id}:root`;
+          runs.push({
+            id,
+            ordinal: runs.length + 1,
+            status,
+            rootNodeId,
+            userMessageId: `${id}:message`,
+            startedAt: at,
+            completedAt: at,
+            modelSelection: { modelSelection, ...chat }.modelSelection,
+            ...fields,
+          });
+          messages.push({ id: `${id}:message`, attachments: [], createdBy: "user", ...message });
+          if (status === "failed") {
+            turnItems.push({
+              id: `${id}:error`,
+              type: "error",
+              status,
+              runId: id,
+              nodeId: rootNodeId,
+              ordinal: 1,
+              updatedAt: at,
+              failure: { class: failure },
+            });
+          }
+          Object.assign(chat, {
+            status: status === "failed" ? "failed" : "completed",
+            latestRunId: id,
+            latestRunCompletedAt: at,
+            lastErrorClass: status === "failed" ? failure : null,
+          });
+        });
+        const onGemini = { instanceId: "gemini", model: "gemini-model" };
+        const wait = (time: Duration.Input) =>
+          TestClock.adjust(time).pipe(Effect.andThen(look), Effect.asVoid);
+
+        yield* turn("failed", { text: "Call Oak." });
+        yield* look;
+        expect(chat).toMatchObject({ modelSelection: onGemini });
+        expect(sent).toEqual([]);
+        yield* wait("5 minutes");
+        expect(sent).toMatchObject([{ threadId, text: expect.stringContaining("Call Oak.") }]);
+        yield* turn("completed", { text: sent[0]!.text, createdBy: "agent" });
+        yield* wait("20 minutes");
+        expect(sent).toHaveLength(1);
+        // The half hour is over, so she is back on her own model.
+        yield* wait("10 minutes");
+        expect(chat).toMatchObject({ modelSelection });
+        expect(yield* work.standIn(mira)).toBeNull();
+
+        // Two duties break off. Each starts again, also after the other went well.
+        const [first, second] = [...tasks.values()].map(({ id, ...duty }) => {
+          tasks.set(id, { ...duty, id, enabled: true });
+          return { text: duty.title, scheduledTaskId: id };
+        });
+        yield* turn("failed", first!);
+        yield* turn("failed", second!);
+        yield* look;
+        yield* wait("5 minutes");
+        expect(ran).toEqual(["Morning check"]);
+        yield* turn("completed", first!);
+        yield* wait("1 minute");
+        expect(ran).toEqual(["Morning check", "Daily report"]);
+        // After three more tries it is the owner's, however often T4 is restarted.
+        for (let tries = 0; tries < 5; tries++) {
+          yield* turn("failed", second!);
+          yield* wait("40 minutes");
+        }
+        expect(ran.filter((title) => title === "Daily report")).toHaveLength(3);
+
+        // What the owner stopped stays stopped, and what they took up themselves is settled.
+        yield* TestClock.adjust("1 day");
+        const before = ran.length;
+        yield* turn("failed", first!);
+        yield* turn("cancelled", first!);
+        yield* wait("1 hour");
+        yield* turn("failed", second!);
+        yield* turn("completed", { text: "Keep going" });
+        yield* wait("1 hour");
+        expect(ran).toHaveLength(before);
+
+        // T3 went on with it when the limit ended, so a later failure does not bring it back.
+        yield* TestClock.adjust("1 day");
+        const sentBefore = sent.length;
+        yield* turn("failed", { text: "Write to the buyers." });
+        yield* turn("completed", { text: "Continue.", createdBy: "agent" }, undefined, {
+          usageLimitContinuationOfRunId: `run-${runs.length}`,
+        });
+        yield* turn("failed", { text: "Call Elm." });
+        yield* wait("5 minutes");
+        yield* turn("completed", { text: sent.at(-1)!.text, createdBy: "agent" });
+        yield* wait("1 hour");
+        expect(sent.slice(sentBefore)).toMatchObject([
+          { text: expect.stringContaining("Call Elm.") },
+        ]);
+
+        // A restart cut a duty short and T3 went on with it: its "continue" means nothing elsewhere.
+        yield* TestClock.adjust("1 day");
+        yield* turn("cancelled", second!);
+        yield* turn("failed", { text: "Continue.", createdBy: "agent" }, undefined, {
+          restartContinuationOfRunId: `run-${runs.length}`,
+        });
+        yield* wait("5 minutes");
+        expect(sent).toHaveLength(sentBefore + 1);
+
+        // Moved to later today, a duty runs by itself then.
+        yield* TestClock.adjust("1 day");
+        const daily = tasks.get(second!.scheduledTaskId)!;
+        const inThreeHours = DateTime.add(yield* DateTime.now, { hours: 3 });
+        tasks.set(daily.id, { ...daily, nextRunAt: DateTime.formatIso(inThreeHours) } as never);
+        yield* turn("failed", second!);
+        yield* wait("5 minutes");
+        expect(ran).toHaveLength(before);
+
+        // A duty that moved to another chat would never show here that it ran.
+        yield* TestClock.adjust("1 day");
+        tasks.set(daily.id, { ...daily, threadId: null });
+        yield* turn("failed", second!);
+        yield* wait("5 minutes");
+        expect(ran).toHaveLength(before);
+        // Two forms came in, and each is answered.
+        yield* TestClock.adjust("1 day");
+        tasks.set(daily.id, { ...daily, schedule: { type: "webhook" } } as never);
+        yield* turn("failed", { ...second!, text: "Form from Ann" });
+        yield* turn("failed", { ...second!, text: "Form from Bob" });
+        yield* wait("5 minutes");
+        // Until its run shows up, nothing is started twice.
+        yield* wait("1 hour");
+        expect(sent).toHaveLength(sentBefore + 2);
+        yield* turn("completed", { ...second!, text: sent.at(-1)!.text });
+        yield* wait("1 minute");
+        expect(sent.slice(sentBefore + 1)).toMatchObject([
+          { text: expect.stringContaining("Form from Ann") },
+          { text: expect.stringContaining("Form from Bob") },
+        ]);
+        yield* turn("completed", { ...second!, text: sent.at(-1)!.text });
+
+        // Put back on a model that failed her, she stays there until it fails her again.
+        yield* TestClock.adjust("1 day");
+        yield* turn("completed", { text: "Hello" });
+        yield* look;
+        yield* turn("failed", { text: "Hello?" }, "permission_error");
+        yield* look;
+        expect(chat).toMatchObject({ modelSelection: onGemini });
+        Object.assign(chat, { modelSelection });
+        yield* look;
+        yield* look;
+        expect(chat).toMatchObject({ modelSelection });
+      }),
+    ),
+  );
+
+  it.effect("leaves alone what broke off long before the server started", () =>
+    withTeam(({ team, look, chats, ended, sent }) =>
+      Effect.gen(function* () {
+        const { threadId } = yield* team.hire({ ...bea, duties: [] });
+        const chat = chats.get(threadId)!;
+        const now = yield* DateTime.now;
+        const broke = (id: string, minutes: number) => {
+          const completedAt = DateTime.subtract(now, { minutes });
+          ended.set(threadId, {
+            runs: [
+              {
+                id,
+                ordinal: 1,
+                status: "failed",
+                rootNodeId: "root",
+                userMessageId: id,
+                completedAt,
+                modelSelection,
+              },
+            ],
+            messages: [{ id, text: `Asked in ${id}`, attachments: [], createdBy: "user" }],
+            turnItems: [
+              {
+                id: "error",
+                type: "error",
+                status: "failed",
+                runId: id,
+                nodeId: "root",
+                ordinal: 1,
+                updatedAt: completedAt,
+                failure: { class: "provider_error" },
+              },
+            ],
+          } as never);
+          Object.assign(chat, {
+            status: "failed",
+            latestRunId: id,
+            latestRunCompletedAt: completedAt,
+            lastErrorClass: "provider_error",
+          });
+        };
+        broke("old", 120);
+        yield* look;
+        expect(sent).toEqual([]);
+        broke("recent", 40);
+        // The provider rests for an hour after its second failure.
+        yield* TestClock.adjust("20 minutes");
+        yield* look;
+        expect(sent).toMatchObject([{ text: expect.stringContaining("Asked in recent") }]);
+      }),
+    ),
+  );
+
+  it.effect("waits before the next round after any failure, whatever kind it was", () =>
+    withTeam(({ team, look, chats, sent }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const { threadId } = yield* team.hire(salesNumbers);
+        yield* look;
+        Object.assign(chats.get(`work:${threadId}`)!, {
+          status: "failed",
+          latestRunId: "run-1",
+          latestRunCompletedAt: DateTime.makeUnsafe(monday),
+          lastErrorClass: "permission_error",
+        });
+        for (let looks = 0; looks < 15; looks++) {
+          yield* TestClock.adjust("20 seconds");
+          yield* look;
+        }
+        expect(sent).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("has finished work that matters looked at by another model", () =>
+    withTeam(({ team, work, look, sent, chats, providers }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const { employeeId, threadId } = yield* team.hire(salesNumbers);
+        const mira = { companyId: company, id: employeeId };
+        yield* look;
+        expect(chats.has(`work:${threadId}`)).toBe(true);
+        providers.push({
+          instanceId: "gemini",
+          driver: "antigravity",
+          enabled: true,
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated" },
+          models: [{ slug: "gemini-model" }],
+        } as unknown as ServerProvider);
+        const item = yield* work.add(mira, { title: "Write to Oak", from: "owner" });
+        yield* team.changeItem(item, { state: "done", note: "Sent.", check: "due" });
+        yield* TestClock.adjust("1 minute");
+        yield* look;
+        expect(sent).toMatchObject([
+          {
+            modelSelection: { instanceId: "gemini" },
+            text: expect.stringContaining("Write to Oak"),
+          },
+        ]);
+        // A look at finished work takes nothing from the day's rounds.
+        expect((yield* work.board(mira)).roundsToday).toBe(1);
+        const checked = yield* work.find(company, item.id);
+        yield* team.changeItem(checked, { state: "now", note: "It is still in drafts." });
+        expect(yield* work.wasCorrectedToday(mira)).toBe(true);
+        expect(yield* work.toCheck(mira)).toBeNull();
+      }),
+    ),
+  );
 
   it.effect("takes a question to whoever leads the team, and to the owner only from there", () =>
     withTeam(({ team, work, brain }) =>
@@ -1264,7 +1609,11 @@ describe("work of their own", () => {
         const roundFor = Effect.fnUntraced(function* (itemId: TeamWork.WorkItem["id"] | null) {
           const messageId = `round-${itemId}`;
           yield* TestClock.adjust("1 second");
-          yield* work.beginRound(mira, { messageId, itemId });
+          yield* work.beginRound(mira, {
+            messageId,
+            itemId,
+            kind: itemId === null ? "plan" : "work",
+          });
           return yield* briefing.forRun({
             thread: {
               id: ThreadId.make(`work:${threadId}`),

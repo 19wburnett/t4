@@ -30,13 +30,15 @@ export const EmployeeKpi = Schema.Struct({
   counts: Schema.optionalKey(Schema.Literals(["total", "latest"])),
   /** What counts and what does not, so it cannot be met without the result. */
   how: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(300))),
-  /** "calendar": T4 counts booked calls itself. Default: they report it. Left out, it stays. */
-  source: Schema.optionalKey(Schema.Literals(["reports", "calendar"])),
+  /** Who counts it. Anything but "reports" is T4 itself. Left out, it stays. */
+  source: Schema.optionalKey(
+    Schema.Literals(["reports", "calendar", "pull_requests", "email_answers"]),
+  ),
   /** The number the whole team works towards. One in a company. Left out, it stays as it was. */
   focus: Schema.optionalKey(Schema.Boolean),
 }).annotate({
   description:
-    'A result, not an activity. counts: "latest" for a reading such as a percentage. how: what counts. focus: the one the whole team works towards. source: "calendar" has T4 count first calls with new companies from Google Calendar.',
+    'A result, not an activity. counts: "latest" for a reading such as a percentage. how: what counts. focus: the one the whole team works towards. source, when T4 can count it: "calendar" first calls with new companies, "pull_requests" those merged from their chats, "email_answers" conversations of theirs somebody answered.',
 });
 export type EmployeeKpi = typeof EmployeeKpi.Type;
 
@@ -94,6 +96,10 @@ export const EmployeeWorkItem = Schema.Struct({
   from: Schema.Literals(["self", "owner", "teammate", "email"]),
   /** The number it brings closer: one of their own, or the team's focus. */
   number: Schema.optionalKey(Schema.String),
+  /** Set on finished work that matters: whether someone else has looked at it yet. */
+  check: Schema.optionalKey(Schema.Literals(["due", "passed"])),
+  /** An idea they try until `dueAt`, to see whether it moves the number. */
+  experiment: Schema.optionalKey(Schema.Boolean),
   updatedAt: IsoDateTime,
 });
 export type EmployeeWorkItem = typeof EmployeeWorkItem.Type;

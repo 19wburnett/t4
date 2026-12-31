@@ -6206,6 +6206,18 @@ function claudeRewrittenVersion(
     : undefined;
 }
 
+/**
+ * CLIProxyAPI answers 503 once every account it holds is over its limit, and names no reset. The
+ * same status without that reason is a sign-in problem, which waiting does not fix.
+ */
+const isGatewayOutOfAccounts = (message: SDKResultMessage) =>
+  message.subtype === "success" &&
+  message.terminal_reason === "api_error" &&
+  message.api_error_status === 503 &&
+  /^API Error: 503 auth_unavailable: [^\r\n]*last upstream error: rate_limit_error: /.test(
+    message.result.trim(),
+  );
+
 /** T3's own wording names Claude already, and so does some of Claude Code's. */
 const claudeQuoteSource = (text: string) => (/^\s*Claude\b/.test(text) ? undefined : "Claude Code");
 
@@ -6240,7 +6252,9 @@ function providerFailureFromResult(
   const creditsRequired = isClaudeCreditsRequiredResult(message);
   const failureClass =
     !creditsRequired &&
-    ((message.subtype === "success" && message.api_error_status === 429) || usageLimited)
+    ((message.subtype === "success" && message.api_error_status === 429) ||
+      usageLimited ||
+      isGatewayOutOfAccounts(message))
       ? "usage_limit"
       : "provider_error";
   const listedError = resultUserFacingError(message);

@@ -264,6 +264,14 @@ describe("company overview", () => {
         },
       ],
     });
+    // A target nobody has reported on is a problem of its own, not a dash.
+    const silent = team.map((member) => ({
+      ...member,
+      board: { ...member.board!, kpis: member.board!.kpis.slice(2) },
+    }));
+    expect(teamOverview(silent, mSource).refinements.map((x) => x.issue)).toEqual([
+      "No number yet · Deals",
+    ]);
     const summary = teamOverview(team, mSource);
     expect(summary.stats.slice(0, 2)).toMatchObject([
       { count: 1, total: 2 },
