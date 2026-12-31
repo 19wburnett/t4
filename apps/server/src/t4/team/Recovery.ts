@@ -1,6 +1,10 @@
-import { CommandId, MessageId, type ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
-import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
+import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -13,7 +17,7 @@ const MINUTE_MS = 60_000;
 const LADDER_MS = [5 * MINUTE_MS, 15 * MINUTE_MS, 30 * MINUTE_MS];
 /** Older than this, a duty or a question has lost its point. */
 const TOO_LATE_MS = 12 * 60 * MINUTE_MS;
-const TRIED_LIMIT = 500;
+const RUNS_BACK = 30;
 
 const BROKE_OFF =
   "The provider broke off before this was finished. Look first at what you already did, so nothing happens twice, then do the rest.";
@@ -25,77 +29,87 @@ const PROVIDERS_FAULT: ReadonlySet<string> = new Set([
   "transport_error",
 ]);
 
+interface BrokenOff {
+  readonly message: OrchestrationV2ConversationMessage;
+  readonly run: OrchestrationV2Run;
+  readonly failedAt: number;
+  /** How often the same thing broke off, this time included. */
+  readonly times: number;
+}
+
+const originalText = (text: string) =>
+  text.startsWith(BROKE_OFF) ? text.slice(BROKE_OFF.length).trim() : text;
+
+/** A duty, or whatever was asked, is the same thing however often it is tried. */
+const keyOf = ({ scheduledTaskId, text }: OrchestrationV2ConversationMessage) =>
+  scheduledTaskId === undefined ? `text:${originalText(text)}` : `duty:${scheduledTaskId}`;
+
 /** Starts work again that a provider broke off, so nobody has to write "keep going". */
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const tasks = yield* ScheduledTaskService.ScheduledTaskService;
   const random = yield* SecureRandom.SecureRandom;
-  /** What was tried again, how often, and when last. */
-  const tried = new Map<string, { readonly times: number; readonly at: number }>();
-
-  /** True when the next try is due, and then it counts as made. */
-  const isDue = (key: string, failedAt: number, now: number) => {
-    const { times, at } = tried.get(key) ?? { times: 0, at: failedAt };
-    const wait = LADDER_MS[times];
-    if (wait === undefined || now - failedAt > TOO_LATE_MS || now < at + wait) return false;
-    if (tried.size >= TRIED_LIMIT) tried.clear();
-    tried.set(key, { times: times + 1, at: now });
-    return true;
-  };
-
-  /** One that started before the server went down goes on by itself. */
-  const isLost = ({ enabled, schedule, lastRunStatus, lastRunError }: ScheduledTask) =>
-    enabled &&
-    lastRunStatus === "failed" &&
-    (schedule.type === "fixed_time" || schedule.type === "once") &&
-    !(lastRunError ?? "").includes("interrupted by a server restart");
+  /** Chats with something left to start again, and the run after which nothing changed yet. */
+  const open = new Map<ThreadId, { readonly runId: RunId | null; readonly lookAt: number }>();
 
   /**
-   * Looks at one idle chat of an employee whose provider can work again. True when something was
-   * started, so nothing else starts beside it.
+   * What broke off and was not taken up since. The chat's own history says how often it was tried,
+   * so a restart gives nobody more tries. A run the owner stopped did not fail, and once they wrote
+   * themselves and got an answer, what came before is settled.
    */
-  return Effect.fn("Recovery.resume")(function* (chat: OrchestrationV2ThreadShell) {
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const day = DateTime.formatIsoDate(DateTime.makeUnsafe(now));
-    const { tasks: all } = yield* tasks.list();
-    const lost = all.filter((task) => task.threadId === chat.id && isLost(task));
-    const retried = new Set<ScheduledTaskId>(lost.map(({ id }) => id));
-    for (const { id, lastRunAt, lastRunError, updatedAt } of lost) {
-      // One the server slept through leaves only the time it was put off. Otherwise that time also
-      // moves when somebody edits the duty, which must not start it.
-      const failedAt = lastRunError?.startsWith("Missed a scheduled run") ? updatedAt : lastRunAt;
-      if (failedAt === null || !isDue(`${id}:${day}`, Date.parse(failedAt), now)) continue;
-      yield* tasks.runNow({ id });
-      return true;
-    }
-
-    if (
-      chat.status !== "failed" ||
-      chat.latestRunId === null ||
-      chat.latestRunCompletedAt == null ||
-      !PROVIDERS_FAULT.has(chat.lastErrorClass ?? "")
-    ) {
-      return false;
-    }
+  const brokenOff = Effect.fn("Recovery.brokenOff")(function* (chat: OrchestrationV2ThreadShell) {
     const { runs } = yield* threads.getThreadRecords(chat.id, ["runs"], {
-      runIds: [chat.latestRunId],
+      latestRunLimit: RUNS_BACK,
     });
-    const run = runs[0];
-    if (run === undefined) return false;
-    const { messages } = yield* threads.getThreadRecords(chat.id, ["messages"], {
-      messageRunIds: [run.id],
-      messageRoles: ["user"],
-    });
-    const message = messages.find(({ id }) => id === run.userMessageId);
-    if (message === undefined) return false;
-    if (message.scheduledTaskId !== undefined && retried.has(message.scheduledTaskId)) return false;
-    const text = message.text.startsWith(BROKE_OFF)
-      ? message.text
-      : `${BROKE_OFF}\n\n${message.text}`.trim();
-    if (
-      !isDue(`${chat.id}:${day}:${text}`, DateTime.toEpochMillis(chat.latestRunCompletedAt), now)
-    ) {
-      return false;
+    const runIds = runs.map(({ id }) => id);
+    const { messages, turnItems } = yield* threads.getThreadRecords(
+      chat.id,
+      ["messages", "turnItems"],
+      {
+        messageRunIds: runIds,
+        messageRoles: ["user"],
+        turnItemRunIds: runIds,
+        turnItemTypes: ["error"],
+        turnItemStatuses: ["failed"],
+      },
+    );
+    const found = new Map<string, BrokenOff>();
+    for (const run of runs.toSorted((one, other) => one.ordinal - other.ordinal)) {
+      const message = messages.find(({ id }) => id === run.userMessageId);
+      if (message === undefined) continue;
+      const key = keyOf(message);
+      if (run.status !== "failed" || run.completedAt === null) {
+        if (run.status === "completed" && message.createdBy === "user") found.clear();
+        // Done, stopped by the owner, or still going on.
+        found.delete(key);
+        continue;
+      }
+      const failure = latestRootProviderFailure(run, turnItems);
+      if (failure === null || !PROVIDERS_FAULT.has(failure.class)) {
+        found.delete(key);
+        continue;
+      }
+      const failedAt = DateTime.toEpochMillis(run.completedAt);
+      const before = found.get(key);
+      // Yesterday's failures of a daily duty say nothing about today's.
+      const isSameTry = before !== undefined && failedAt - before.failedAt <= TOO_LATE_MS;
+      found.set(key, { message, run, failedAt, times: isSameTry ? before.times + 1 : 1 });
+    }
+    return [...found.values()];
+  });
+
+  const startAgain = Effect.fn("Recovery.startAgain")(function* (
+    chat: OrchestrationV2ThreadShell,
+    { message }: BrokenOff,
+  ) {
+    if (message.scheduledTaskId !== undefined) {
+      const duty = (yield* tasks.list()).tasks.find(({ id }) => id === message.scheduledTaskId);
+      // Deleted or switched off since, or about to come round by itself.
+      if (duty === undefined || !duty.enabled || duty.schedule.type === "interval") return false;
+      if (duty.schedule.type !== "webhook") {
+        yield* tasks.runNow({ id: duty.id });
+        return true;
+      }
     }
     const id = yield* random.uuidV4().pipe(Effect.orDie);
     yield* threads.sendToThread({
@@ -103,7 +117,7 @@ export const make = Effect.gen(function* () {
       commandId: CommandId.make(`team:resume:${id}`),
       threadId: chat.id,
       messageId: MessageId.make(`resume:${id}`),
-      text,
+      text: `${BROKE_OFF}\n\n${originalText(message.text)}`.trim(),
       attachments: message.attachments,
       // Whoever asked still gets the answer.
       ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
@@ -116,5 +130,41 @@ export const make = Effect.gen(function* () {
       creationSource: "server",
     });
     return true;
+  });
+
+  /**
+   * Looks at one idle chat of an employee whose provider can work again. True when something was
+   * started, so nothing else starts beside it.
+   */
+  return Effect.fn("Recovery.resume")(function* (chat: OrchestrationV2ThreadShell) {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const known = open.get(chat.id);
+    if (known === undefined && chat.status !== "failed") return false;
+    // Reading the history costs more than a look, and until then nothing in it can come due.
+    if (known !== undefined && known.runId === chat.latestRunId && now < known.lookAt) return false;
+    let lookAt = Number.POSITIVE_INFINITY;
+    for (const one of yield* brokenOff(chat)) {
+      const wait = LADDER_MS[one.times - 1];
+      if (wait === undefined || now - one.failedAt > TOO_LATE_MS) continue;
+      // T3 waits for the limit to end by itself, as long as the chat stays with that provider.
+      if (
+        chat.limitRecovery?.autoResume === true &&
+        chat.limitRecovery.runId === one.run.id &&
+        one.run.providerInstanceId === chat.modelSelection.instanceId
+      ) {
+        continue;
+      }
+      if (now < one.failedAt + wait) {
+        lookAt = Math.min(lookAt, one.failedAt + wait);
+        continue;
+      }
+      if (yield* startAgain(chat, one)) {
+        open.set(chat.id, { runId: chat.latestRunId, lookAt: now + MINUTE_MS });
+        return true;
+      }
+    }
+    if (chat.status !== "failed" && lookAt === Number.POSITIVE_INFINITY) open.delete(chat.id);
+    else open.set(chat.id, { runId: chat.latestRunId, lookAt });
+    return false;
   });
 });

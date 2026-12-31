@@ -156,8 +156,8 @@ time being. Their chat says who stands in, and they go back to their own model
 once it works again. To keep a provider out, switch it off for the company's project.
 
 Work that broke off starts again after 5, 15 and 30 minutes. They look first at what is
-already done, so nothing goes out twice. A duty that was missed because the machine was off
-is made up for if it comes back within twelve hours.
+already done, so nothing goes out twice. What you stopped yourself stays stopped, and once you
+have written to them and got an answer, T4 leaves the rest to them.
 
 At the end of each workday, whoever leads the team gets a line in their chat about what was planned,
 what did not happen, and which numbers nobody has reported.
@@ -201,7 +201,8 @@ chat. They can also give themselves one, for a set time or for when another
 service calls, such as a form on your website.
 
 Duties run on the machine the company is on. If it was off at that time, the
-duty is [made up for later](#when-a-provider-stops) if the machine is back in time.
+duty is skipped and the chat says so. Start it from the side panel if you still
+want it.
 
 ## Memory
 

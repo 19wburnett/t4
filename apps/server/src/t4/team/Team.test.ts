@@ -26,6 +26,7 @@ import * as AgentBridgeHub from "@t3tools/provider-agent-bridge/server/AgentBrid
 import { employeePolicyPlace, readEmployeeFile } from "@t3tools/shared/companyTeam";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -1234,54 +1235,132 @@ describe("work of their own", () => {
           provider("claudeAgent", "claudeAgent"),
         );
         const { employeeId, threadId } = yield* team.hire(bea);
+        const mira = { companyId: company, id: employeeId };
         const chat = chats.get(threadId)!;
-        const failedRun = (id: string, message: object) => {
+        const runs: Array<object> = [];
+        const messages: Array<object> = [];
+        const turnItems: Array<object> = [];
+        ended.set(threadId, { runs, messages, turnItems } as never);
+        /** A turn in her chat, on the model the chat is on then. */
+        const turn = Effect.fnUntraced(function* (
+          status: "completed" | "failed" | "cancelled",
+          message: object,
+          failure = "usage_limit",
+        ) {
+          const at = yield* DateTime.now;
+          const id = `run-${runs.length + 1}`;
+          const rootNodeId = `${id}:root`;
+          runs.push({
+            id,
+            ordinal: runs.length + 1,
+            status,
+            rootNodeId,
+            userMessageId: `${id}:message`,
+            startedAt: at,
+            completedAt: at,
+            modelSelection: { modelSelection, ...chat }.modelSelection,
+          });
+          messages.push({ id: `${id}:message`, attachments: [], createdBy: "user", ...message });
+          if (status === "failed") {
+            turnItems.push({
+              id: `${id}:error`,
+              type: "error",
+              status,
+              runId: id,
+              nodeId: rootNodeId,
+              ordinal: 1,
+              updatedAt: at,
+              failure: { class: failure },
+            });
+          }
           Object.assign(chat, {
-            status: "failed",
+            status: status === "failed" ? "failed" : "completed",
             latestRunId: id,
-            latestRunCompletedAt: DateTime.makeUnsafe(monday),
-            lastErrorClass: "usage_limit",
+            latestRunCompletedAt: at,
+            lastErrorClass: status === "failed" ? failure : null,
           });
-          ended.set(threadId, {
-            runs: [{ id, userMessageId: "m-1", modelSelection }],
-            messages: [{ id: "m-1", attachments: [], ...message }],
-          });
-        };
-        failedRun("run-1", { text: "Call Oak." });
+        });
+        const onGemini = { instanceId: "gemini", model: "gemini-model" };
+        const wait = (time: Duration.Input) =>
+          TestClock.adjust(time).pipe(Effect.andThen(look), Effect.asVoid);
 
+        yield* turn("failed", { text: "Call Oak." });
         yield* look;
-        const standIn = { instanceId: "gemini", model: "gemini-model" };
-        expect(chat).toMatchObject({ modelSelection: standIn });
+        expect(chat).toMatchObject({ modelSelection: onGemini });
         expect(sent).toEqual([]);
-        yield* TestClock.adjust("5 minutes");
-        yield* look;
+        yield* wait("5 minutes");
         expect(sent).toMatchObject([{ threadId, text: expect.stringContaining("Call Oak.") }]);
-        // Once is enough for this try. The next one waits longer.
-        yield* look;
+        yield* turn("completed", { text: sent[0]!.text, createdBy: "agent" });
+        yield* wait("20 minutes");
         expect(sent).toHaveLength(1);
-
-        Object.assign(chat, { status: "completed", latestRunId: "run-2" });
-        const [duty] = [...tasks.values()];
-        tasks.set(duty!.id, {
-          ...duty!,
-          lastRunStatus: "failed",
-          lastRunError: "Limit",
-          lastRunAt: DateTime.formatIso(DateTime.makeUnsafe(monday)),
-          updatedAt: DateTime.formatIso(DateTime.makeUnsafe(monday)),
-        } as ScheduledTask);
-        yield* look;
-        expect(ran).toEqual(["Morning check"]);
-        yield* TestClock.adjust("2 hours");
-        yield* look;
-        yield* TestClock.adjust("2 hours");
-        yield* look;
-        yield* TestClock.adjust("2 hours");
-        yield* look;
-        // After three tries it is the owner's.
-        expect(ran).toHaveLength(3);
         // The half hour is over, so she is back on her own model.
+        yield* wait("10 minutes");
         expect(chat).toMatchObject({ modelSelection });
-        expect(yield* work.standIn({ companyId: company, id: employeeId })).toBeNull();
+        expect(yield* work.standIn(mira)).toBeNull();
+
+        // Two duties break off. Each starts again, also after the other went well.
+        const [first, second] = [...tasks.values()].map(({ id, ...duty }) => {
+          tasks.set(id, { ...duty, id, enabled: true });
+          return { text: duty.title, scheduledTaskId: id, createdBy: "agent" };
+        });
+        yield* turn("failed", first!);
+        yield* turn("failed", second!);
+        yield* look;
+        yield* wait("5 minutes");
+        expect(ran).toEqual(["Morning check"]);
+        yield* turn("completed", first!);
+        yield* wait("1 minute");
+        expect(ran).toEqual(["Morning check", "Daily report"]);
+        // After three more tries it is the owner's, however often T4 is restarted.
+        for (let tries = 0; tries < 5; tries++) {
+          yield* turn("failed", second!);
+          yield* wait("40 minutes");
+        }
+        expect(ran.filter((title) => title === "Daily report")).toHaveLength(3);
+
+        // What the owner stopped stays stopped, and what they took up themselves is settled.
+        yield* TestClock.adjust("1 day");
+        const before = ran.length;
+        yield* turn("failed", first!);
+        yield* turn("cancelled", first!);
+        yield* wait("1 hour");
+        yield* turn("failed", second!);
+        yield* turn("completed", { text: "Keep going" });
+        yield* wait("1 hour");
+        expect(ran).toHaveLength(before);
+
+        // Put back on a model that failed her, she stays there until it fails her again.
+        yield* TestClock.adjust("1 day");
+        yield* turn("completed", { text: "Hello" });
+        yield* look;
+        yield* turn("failed", { text: "Hello?" }, "permission_error");
+        yield* look;
+        expect(chat).toMatchObject({ modelSelection: onGemini });
+        Object.assign(chat, { modelSelection });
+        yield* look;
+        yield* look;
+        expect(chat).toMatchObject({ modelSelection });
+      }),
+    ),
+  );
+
+  it.effect("waits before the next round after any failure, whatever kind it was", () =>
+    withTeam(({ team, look, chats, sent }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const { threadId } = yield* team.hire(salesNumbers);
+        yield* look;
+        Object.assign(chats.get(`work:${threadId}`)!, {
+          status: "failed",
+          latestRunId: "run-1",
+          latestRunCompletedAt: DateTime.makeUnsafe(monday),
+          lastErrorClass: "permission_error",
+        });
+        for (let looks = 0; looks < 15; looks++) {
+          yield* TestClock.adjust("20 seconds");
+          yield* look;
+        }
+        expect(sent).toEqual([]);
       }),
     ),
   );

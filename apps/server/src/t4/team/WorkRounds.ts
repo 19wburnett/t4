@@ -221,8 +221,10 @@ export const make = Effect.gen(function* () {
     if (chat === null || !(yield* work.closeDay(companyId))) return;
     const today = DateTime.toEpochMillis(DateTime.startOf(now, "day"));
     const duties = (yield* tasks.list()).tasks.filter(
-      ({ enabled, projectId, threadId, lastRunAt, updatedAt, lastRunStatus }) =>
+      ({ enabled, schedule, projectId, threadId, lastRunAt, updatedAt, lastRunStatus }) =>
         enabled &&
+        // The others have no time at which they should have run.
+        (schedule.type === "fixed_time" || schedule.type === "once") &&
         projectId === companyId &&
         threadId !== null &&
         isEmployeeChatId(threadId) &&

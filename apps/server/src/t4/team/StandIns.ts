@@ -49,7 +49,12 @@ export const make = Effect.gen(function* () {
   const work = yield* TeamWork.TeamWork;
   const random = yield* SecureRandom.SecureRandom;
   /** Until when a provider rests, for everyone or for one employee whose runs fail there. */
-  const resting = new Map<string, { readonly until: number; readonly strikes: number }>();
+  const resting = new Map<
+    string,
+    { readonly until: number; readonly strikes: number; readonly since: number }
+  >();
+  /** What somebody chose for an employee although it rests. It counts until it fails again. */
+  const chosenAnyway = new Map<string, ModelSelection>();
   const seen = new Set<string>();
 
   const ofOne = (instanceId: string, { companyId, id }: EmployeeRef) =>
@@ -73,23 +78,35 @@ export const make = Effect.gen(function* () {
     const { instanceId } = (runs[0] ?? chat).modelSelection;
     const keys = [instanceId, ofOne(instanceId, employee)];
     if (chat.status === "completed") {
-      const ended = DateTime.toEpochMillis(endedAt);
-      // One that ended before the limit was hit says nothing about now.
+      const startedAt = runs[0]?.startedAt ?? endedAt;
+      // One that began before the failure says nothing about now.
       for (const one of keys) {
         const rest = resting.get(one);
-        if (rest !== undefined && rest.until <= ended) resting.delete(one);
+        if (rest !== undefined && DateTime.toEpochMillis(startedAt) >= rest.since) {
+          resting.delete(one);
+        }
       }
       return;
     }
-    if (chat.status !== "failed" || chat.lastErrorClass === "permission_error") return;
+    if (chat.status !== "failed") return;
+    chosenAnyway.delete(ofOne("", employee));
     // A limit is everybody's. Anything else may only be about this chat.
     const place = chat.lastErrorClass === "usage_limit" ? keys[0]! : keys[1]!;
     const strikes = (resting.get(place)?.strikes ?? 0) + 1;
     const reset = chat.usageLimitResetAt == null ? Number.NaN : Date.parse(chat.usageLimitResetAt);
     const rest = Math.min(HALF_HOUR_MS * 2 ** (strikes - 1), LONGEST_REST_MS);
     const until = Number.isFinite(reset) ? reset : DateTime.toEpochMillis(endedAt) + rest;
-    resting.set(place, { until: Math.max(until, resting.get(place)?.until ?? 0), strikes });
+    resting.set(place, {
+      until: Math.max(until, resting.get(place)?.until ?? 0),
+      strikes,
+      since: DateTime.toEpochMillis(endedAt),
+    });
   });
+
+  const isChosenAnyway = (selection: ModelSelection, employee: EmployeeRef) => {
+    const chosen = chosenAnyway.get(ofOne("", employee));
+    return chosen !== undefined && sameModel(chosen, selection);
+  };
 
   const canWork = (
     provider: ServerProvider | undefined,
@@ -98,16 +115,18 @@ export const make = Effect.gen(function* () {
     now: number,
     atPercent: number,
   ) =>
-    ![instanceId, ofOne(instanceId, employee)].some(
+    // Their rounds still go to another model then: nobody chose this one for those.
+    (atPercent >= 100 && isChosenAnyway({ instanceId, model }, employee)) ||
+    (![instanceId, ofOne(instanceId, employee)].some(
       (key) => (resting.get(key)?.until ?? 0) > now,
     ) &&
-    (provider === undefined ||
-      (provider.enabled &&
-        provider.installed &&
-        provider.availability !== "unavailable" &&
-        provider.status !== "error" &&
-        provider.auth.status !== "unauthenticated" &&
-        exhaustedUsageWindow(provider, now, model, atPercent) === undefined));
+      (provider === undefined ||
+        (provider.enabled &&
+          provider.installed &&
+          provider.availability !== "unavailable" &&
+          provider.status !== "error" &&
+          provider.auth.status !== "unauthenticated" &&
+          exhaustedUsageWindow(provider, now, model, atPercent) === undefined)));
 
   /**
    * What an employee can work on now: their own model if it can, else the first that can. Null
@@ -172,7 +191,10 @@ export const make = Effect.gen(function* () {
     const known = yield* work.standIn(employee);
     // Somebody chose another model since, and that is theirs now.
     const moved = known !== null && sameModel(chat.modelSelection, known.standIn) ? known : null;
-    if (known !== null && moved === null) yield* work.setStandIn(employee, null);
+    if (known !== null && moved === null) {
+      yield* work.setStandIn(employee, null);
+      chosenAnyway.set(ofOne("", employee), chat.modelSelection);
+    }
     const own = moved?.own ?? chat.modelSelection;
     const chosen = yield* choose(employee, own);
     if (chosen === null) return false;
