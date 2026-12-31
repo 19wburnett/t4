@@ -102,7 +102,8 @@ export const make = Effect.gen(function* () {
         run.manualContinuationOfRunId ??
         run.restartContinuationOfRunId;
       const continued = [...found.values()].find((one) => one.run.id === continues);
-      const message = continued?.message ?? messages.find(({ id }) => id === run.userMessageId);
+      const ownMessage = messages.find(({ id }) => id === run.userMessageId);
+      const message = continued?.message ?? ownMessage;
       if (message === undefined) continue;
       const isOfDuty =
         message.scheduledTaskId !== undefined ||
@@ -111,8 +112,11 @@ export const make = Effect.gen(function* () {
       const key = keyOf(message);
       if (run.status !== "failed" || run.completedAt === null) {
         // They may also have written while something else was going on. A duty is in the owner's
-        // name too, but they did not write it.
-        const ownerWrote = [message, ...messages.filter(({ runId }) => runId === run.id)].some(
+        // name too, but they did not write it, and neither did a server continuation.
+        const ownerWrote = [
+          ...(ownMessage === undefined ? [] : [ownMessage]),
+          ...messages.filter(({ runId }) => runId === run.id),
+        ].some(
           ({ createdBy, scheduledTaskId }) => createdBy === "user" && scheduledTaskId === undefined,
         );
         if (run.status === "completed" && ownerWrote) found.clear();

@@ -1331,14 +1331,16 @@ describe("work of their own", () => {
         yield* wait("1 hour");
         expect(ran).toHaveLength(before);
 
-        // T3 went on with it when the limit ended, so a later failure does not bring it back.
+        // T3 went on with it when the limit ended, so a later failure does not bring it back,
+        // and its own "continue" does not settle other broken-off work as if the owner wrote it.
         yield* TestClock.adjust("1 day");
         const sentBefore = sent.length;
         yield* turn("failed", { text: "Write to the buyers." });
-        yield* turn("completed", { text: "Continue.", createdBy: "agent" }, undefined, {
-          usageLimitContinuationOfRunId: `run-${runs.length}`,
-        });
+        const buyersRunId = `run-${runs.length}`;
         yield* turn("failed", { text: "Call Elm." });
+        yield* turn("completed", { text: "Continue.", createdBy: "agent" }, undefined, {
+          usageLimitContinuationOfRunId: buyersRunId,
+        });
         yield* wait("5 minutes");
         yield* turn("completed", { text: sent.at(-1)!.text, createdBy: "agent" });
         yield* wait("1 hour");
