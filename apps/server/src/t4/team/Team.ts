@@ -133,7 +133,11 @@ export class Team extends Context.Service<
     readonly desk: (input: TeamEmployeeInput) => Effect.Effect<EmployeeDesk, TeamError>;
     /** Sends them to work on their own, in the chat they have for that, with a fresh session. */
     readonly startRound: (
-      input: TeamEmployeeInput & { readonly messageId: MessageId; readonly text: string },
+      input: TeamEmployeeInput & {
+        readonly messageId: MessageId;
+        readonly text: string;
+        readonly modelSelection: ModelSelection;
+      },
     ) => Effect.Effect<void, TeamError>;
     readonly update: (input: TeamUpdateInput) => Effect.Effect<CompanyBrainRecord, TeamError>;
     readonly readState: (input: TeamEmployeeInput) => Effect.Effect<TeamState, TeamError>;
@@ -369,6 +373,7 @@ const make = Effect.gen(function* () {
     employeeId,
     messageId,
     text,
+    modelSelection,
   }: Parameters<Team["Service"]["startRound"]>[0]) {
     const company = yield* companyOf(projectId);
     const employee = yield* readEmployee(company.id, employeeId);
@@ -395,8 +400,7 @@ const make = Effect.gen(function* () {
           messageId,
           text,
           attachments: [],
-          // They work on what they talk on, so moving them to another provider moves both.
-          modelSelection: chat.modelSelection,
+          modelSelection,
           mode: "queue",
           freshContext: true,
           createdBy: "agent",
@@ -412,7 +416,7 @@ const make = Effect.gen(function* () {
         projectId: chat.projectId,
         title: `${employee.title} at work`,
         titleRenamed: true,
-        modelSelection: chat.modelSelection,
+        modelSelection,
         runtimeMode: chat.runtimeMode,
         interactionMode: "default",
         workspaceStrategy: { type: "root" },

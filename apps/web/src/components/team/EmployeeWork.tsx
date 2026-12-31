@@ -1,4 +1,4 @@
-import type { TeamMember } from "@t3tools/client-runtime/state/team";
+import { type TeamMember, workItemMark } from "@t3tools/client-runtime/state/team";
 import type { EmployeeWorkItem, EmployeeWorkState, TeamWorkChange } from "@t3tools/contracts/team";
 import { msg, type Msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, PlusIcon, XIcon } from "lucide-react";
@@ -114,6 +114,7 @@ function WorkRow(props: {
   const gt = useGT();
   const m = useMessages();
   const nowMinute = useNowMinute();
+  const mark = workItemMark(item, m);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   return (
     <li className="flex items-start gap-1.5 py-1">
@@ -123,6 +124,12 @@ function WorkRow(props: {
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span dir="auto" className="text-sm wrap-anywhere">
           {title}
+          {mark === null ? null : (
+            <span className="text-xs text-muted-foreground">
+              {" · "}
+              {mark}
+            </span>
+          )}
         </span>
         {note === null ? null : (
           <span

@@ -18,6 +18,7 @@ import type {
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { type ScheduledTask, ScheduledTaskError } from "@t3tools/contracts/scheduledTask";
 import type { TeamHireInput } from "@t3tools/contracts/team";
 import type { MuseCompanyGrant } from "@t3tools/contracts/muse";
@@ -109,6 +110,11 @@ const withTeam = <A, E>(
     };
     readonly fail: { launch?: true; duty?: string; stop?: true };
     readonly muse: { mode: MuseCompanyGrant["mode"] };
+    readonly providers: Array<ServerProvider>;
+    /** What a chat's last run was, for a look at how it ended. */
+    readonly ended: Map<string, { runs: Array<object>; messages: Array<object> }>;
+    /** Duties that were started by hand. */
+    readonly ran: Array<string>;
   }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
@@ -127,6 +133,9 @@ const withTeam = <A, E>(
     };
     const fail: { launch?: true; duty?: string; stop?: true } = {};
     const muse: { mode: MuseCompanyGrant["mode"] } = { mode: "off" };
+    const providers: Array<ServerProvider> = [];
+    const ended = new Map<string, { runs: Array<object>; messages: Array<object> }>();
+    const ran: Array<string> = [];
     const layerBridge = Layer.effect(
       AgentBridgeHub.AgentBridgeHub,
       Effect.map(AgentBridgeHub.AgentBridgeHub, (hub) =>
@@ -182,7 +191,7 @@ const withTeam = <A, E>(
           Layer.succeed(
             ProviderRegistry.ProviderRegistry,
             ProviderRegistry.ProviderRegistry.of({
-              getProviders: Effect.succeed([]),
+              getProviders: Effect.sync(() => [...providers]),
             } satisfies Partial<
               ProviderRegistry.ProviderRegistry["Service"]
             > as unknown as ProviderRegistry.ProviderRegistry["Service"]),
@@ -200,7 +209,17 @@ const withTeam = <A, E>(
             ThreadManagementService.ThreadManagementService,
             ThreadManagementService.ThreadManagementService.of({
               getThreadShell: (id) => Effect.sync(() => shellOf(id)),
-              getThreadRecords: () => Effect.succeed({ thread: {}, subagents: [] } as never),
+              getThreadRecords: (id) =>
+                Effect.sync(
+                  () =>
+                    ({
+                      thread: {},
+                      subagents: [],
+                      runs: [],
+                      messages: [],
+                      ...ended.get(id),
+                    }) as never,
+                ),
               listProjectThreads: () =>
                 Effect.sync(() =>
                   [...chats.keys()].filter((id) => chats.get(id)?.live).map((id) => shellOf(id)!),
@@ -210,6 +229,7 @@ const withTeam = <A, E>(
                   sent.push(input);
                   return {} as never;
                 }),
+              isProviderInstanceEnabledForProject: () => Effect.succeed(true),
               stopDelegatedTasks: ({ threadId }) =>
                 Effect.sync(() => {
                   if (fail.stop !== true) chats.get(threadId)!.busy = false;
@@ -225,6 +245,9 @@ const withTeam = <A, E>(
                   }
                   if (command.type === "thread.unarchive") chat.archivedAt = null;
                   if (command.type === "thread.stop") chat.live = false;
+                  if (command.type === "thread.model-selection.set") {
+                    Object.assign(chat, { modelSelection: command.modelSelection });
+                  }
                   if (command.type === "thread.metadata.update" && command.title !== undefined) {
                     chat.title = command.title;
                   }
@@ -294,6 +317,11 @@ const withTeam = <A, E>(
                   tasks.set(id, task);
                   return { task };
                 }),
+              runNow: ({ id }) =>
+                Effect.sync(() => {
+                  ran.push(tasks.get(id)!.title);
+                  return {} as never;
+                }),
               delete: ({ id }) =>
                 Effect.sync(() => {
                   tasks.delete(id);
@@ -305,7 +333,7 @@ const withTeam = <A, E>(
           ),
         ),
       ),
-      Layer.provide(
+      Layer.provideMerge(
         Layer.mergeAll(
           Layer.succeed(
             ProjectService.ProjectService,
@@ -326,6 +354,10 @@ const withTeam = <A, E>(
                         companyProjectId: id === codebase ? company : null,
                       }) as unknown as OrchestrationProjectShell,
                 ),
+              listShells: () =>
+                Effect.succeed([
+                  { id: company, isCompany: true } as unknown as OrchestrationProjectShell,
+                ]),
             } satisfies Partial<
               ProjectService.ProjectService["Service"]
             > as unknown as ProjectService.ProjectService["Service"]),
@@ -379,6 +411,9 @@ const withTeam = <A, E>(
         history,
         fail,
         muse,
+        providers,
+        ended,
+        ran,
       });
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -1111,7 +1146,7 @@ describe("work of their own", () => {
         const roundFor = Effect.fnUntraced(function* (item: TeamWork.WorkItem) {
           yield* TestClock.adjust("1 second");
           const messageId = `round-${DateTime.toEpochMillis(yield* DateTime.now)}`;
-          yield* work.beginRound(otto, { messageId, itemId: item.id });
+          yield* work.beginRound(otto, { messageId, itemId: item.id, kind: "work" });
           const { chat } = yield* team.desk({ projectId: company, employeeId: otto.id });
           return yield* briefing.forRun({
             thread: {
@@ -1166,7 +1201,127 @@ describe("work of their own", () => {
     expect(WorkRounds.isWorkingTime(at("2026-12-28T19:00:00"), "workdays")).toBe(false);
     expect(WorkRounds.isWorkingTime(at("2026-12-27T12:00:00"), "workdays")).toBe(false);
     expect(WorkRounds.isWorkingTime(at("2026-12-27T03:00:00"), "always")).toBe(true);
+    // A day's rounds are spread over it, so there are some left in the afternoon.
+    const soFar = (time: string) =>
+      WorkRounds.roundsByNow(at(time), {
+        roundsPerDay: 16,
+        newEmailsPerDay: 0,
+        hours: "workdays",
+        mailSearch: null,
+      });
+    expect(
+      ["07:00", "08:00", "13:00", "18:59"].map((time) => soFar(`2026-12-28T${time}:00`)),
+    ).toEqual([1, 2, 9, 16]);
   });
+
+  it.effect("goes on with another model when the provider is at its limit, and back later", () =>
+    withTeam(({ team, work, look, chats, sent, providers, ended, tasks, ran }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const provider = (instanceId: string, driver: string) =>
+          ({
+            instanceId,
+            driver,
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated" },
+            models: [{ slug: `${instanceId}-model`, isDefault: true }],
+          }) as unknown as ServerProvider;
+        providers.push(
+          provider("museBot", "agentBridge"),
+          provider("gemini", "antigravity"),
+          provider("claudeAgent", "claudeAgent"),
+        );
+        const { employeeId, threadId } = yield* team.hire(bea);
+        const chat = chats.get(threadId)!;
+        const failedRun = (id: string, message: object) => {
+          Object.assign(chat, {
+            status: "failed",
+            latestRunId: id,
+            latestRunCompletedAt: DateTime.makeUnsafe(monday),
+            lastErrorClass: "usage_limit",
+          });
+          ended.set(threadId, {
+            runs: [{ id, userMessageId: "m-1", modelSelection }],
+            messages: [{ id: "m-1", attachments: [], ...message }],
+          });
+        };
+        failedRun("run-1", { text: "Call Oak." });
+
+        yield* look;
+        const standIn = { instanceId: "gemini", model: "gemini-model" };
+        expect(chat).toMatchObject({ modelSelection: standIn });
+        expect(sent).toEqual([]);
+        yield* TestClock.adjust("5 minutes");
+        yield* look;
+        expect(sent).toMatchObject([{ threadId, text: expect.stringContaining("Call Oak.") }]);
+        // Once is enough for this try. The next one waits longer.
+        yield* look;
+        expect(sent).toHaveLength(1);
+
+        Object.assign(chat, { status: "completed", latestRunId: "run-2" });
+        const [duty] = [...tasks.values()];
+        tasks.set(duty!.id, {
+          ...duty!,
+          lastRunStatus: "failed",
+          lastRunError: "Limit",
+          lastRunAt: DateTime.formatIso(DateTime.makeUnsafe(monday)),
+          updatedAt: DateTime.formatIso(DateTime.makeUnsafe(monday)),
+        } as ScheduledTask);
+        yield* look;
+        expect(ran).toEqual(["Morning check"]);
+        yield* TestClock.adjust("2 hours");
+        yield* look;
+        yield* TestClock.adjust("2 hours");
+        yield* look;
+        yield* TestClock.adjust("2 hours");
+        yield* look;
+        // After three tries it is the owner's.
+        expect(ran).toHaveLength(3);
+        // The half hour is over, so she is back on her own model.
+        expect(chat).toMatchObject({ modelSelection });
+        expect(yield* work.standIn({ companyId: company, id: employeeId })).toBeNull();
+      }),
+    ),
+  );
+
+  it.effect("has finished work that matters looked at by another model", () =>
+    withTeam(({ team, work, look, sent, chats, providers }) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(monday);
+        const { employeeId, threadId } = yield* team.hire(salesNumbers);
+        const mira = { companyId: company, id: employeeId };
+        yield* look;
+        expect(chats.has(`work:${threadId}`)).toBe(true);
+        providers.push({
+          instanceId: "gemini",
+          driver: "antigravity",
+          enabled: true,
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated" },
+          models: [{ slug: "gemini-model" }],
+        } as unknown as ServerProvider);
+        const item = yield* work.add(mira, { title: "Write to Oak", from: "owner" });
+        yield* team.changeItem(item, { state: "done", note: "Sent.", check: "due" });
+        yield* TestClock.adjust("1 minute");
+        yield* look;
+        expect(sent).toMatchObject([
+          {
+            modelSelection: { instanceId: "gemini" },
+            text: expect.stringContaining("Write to Oak"),
+          },
+        ]);
+        // A look at finished work takes nothing from the day's rounds.
+        expect((yield* work.board(mira)).roundsToday).toBe(1);
+        const checked = yield* work.find(company, item.id);
+        yield* team.changeItem(checked, { state: "now", note: "It is still in drafts." });
+        expect(yield* work.wasCorrectedToday(mira)).toBe(true);
+        expect(yield* work.toCheck(mira)).toBeNull();
+      }),
+    ),
+  );
 
   it.effect("takes a question to whoever leads the team, and to the owner only from there", () =>
     withTeam(({ team, work, brain }) =>
@@ -1264,7 +1419,11 @@ describe("work of their own", () => {
         const roundFor = Effect.fnUntraced(function* (itemId: TeamWork.WorkItem["id"] | null) {
           const messageId = `round-${itemId}`;
           yield* TestClock.adjust("1 second");
-          yield* work.beginRound(mira, { messageId, itemId });
+          yield* work.beginRound(mira, {
+            messageId,
+            itemId,
+            kind: itemId === null ? "plan" : "work",
+          });
           return yield* briefing.forRun({
             thread: {
               id: ThreadId.make(`work:${threadId}`),

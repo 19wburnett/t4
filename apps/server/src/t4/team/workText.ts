@@ -36,6 +36,13 @@ export const byImportance = (numbers: {
     a.id - b.id;
 };
 
+/** Somebody waits for it, so it does not wait for its turn in the day. */
+export const isUrgent = ({
+  from,
+  askedBy,
+}: Pick<EmployeeWorkItem, "from"> & { readonly askedBy: number | null }) =>
+  from === "owner" || from === "email" || askedBy !== null;
+
 const PERIODS = { day: "today", week: "this week", month: "this month" } as const;
 
 const standing = (kpi: EmployeeKpiStanding) => {
@@ -44,12 +51,18 @@ const standing = (kpi: EmployeeKpiStanding) => {
   return `${value === null ? "nothing reported" : withUnit(Math.round(value * 100) / 100, unit)} of ${wanted} ${PERIODS[per]}${isMet(kpi) ? " (reached)" : ""}`;
 };
 
+const COUNTED_BY_T4 = {
+  calendar:
+    "T4 counts it from Google Calendar: the first meeting ever with each outside company that both it and the owner accepted, on the day it was booked. Later meetings with the same company do not count.",
+  pull_requests: "T4 counts pull requests linked to your chats once they are merged.",
+  email_answers: "T4 counts email conversations you wrote in once somebody answers, each one time.",
+} as const;
+
+const countedByT4 = (source: EmployeeKpiStanding["source"]) =>
+  source === undefined || source === "reports" ? null : COUNTED_BY_T4[source];
+
 const whatCounts = ({ how, source }: EmployeeKpiStanding) => [
-  ...(source === "calendar"
-    ? [
-        "T4 counts it from Google Calendar: the first meeting ever with each outside company that both it and the owner accepted, on the day it was booked. Later meetings with the same company do not count.",
-      ]
-    : []),
+  ...[countedByT4(source)].filter((text) => text !== null),
   ...(how === undefined ? [] : [`What counts: ${oneLine(how)}`]),
 ];
 
@@ -60,11 +73,11 @@ export const focusLine = (kpi: EmployeeKpiStanding) =>
 const kpiLine = (kpi: EmployeeKpiStanding) => {
   const { name, unit = "", counts, note, source } = kpi;
   return [
-    `- ${name}${source === "calendar" ? " (do not report it)" : counts === "latest" ? ` (a reading${unit === "" ? "" : ` in ${unit}`}: report where it stands)` : " (adds up: report what is new)"}: ${standing(kpi)}.`,
+    `- ${name}${countedByT4(source) !== null ? " (do not report it)" : counts === "latest" ? ` (a reading${unit === "" ? "" : ` in ${unit}`}: report where it stands)` : " (adds up: report what is new)"}: ${standing(kpi)}.`,
     ...whatCounts(kpi),
     ...(note === null
       ? []
-      : [source === "calendar" ? oneLine(note) : `Last report: ${oneLine(note)}`]),
+      : [countedByT4(source) !== null ? oneLine(note) : `Last report: ${oneLine(note)}`]),
   ].join(" ");
 };
 
@@ -77,10 +90,10 @@ const GROUPS: ReadonlyArray<readonly [EmployeeWorkItem["state"], string]> = [
 ];
 
 const itemLine = (
-  { id, title, note, dueAt, number }: EmployeeWorkItem,
+  { id, title, note, dueAt, number, check, experiment }: EmployeeWorkItem,
   formatTime: (iso: string) => string,
 ) =>
-  `- [${id}] ${oneLine(title)}${dueAt === null ? "" : ` (comes back ${formatTime(dueAt)})`}${number === undefined ? "" : ` (for ${oneLine(number)})`}${note === null ? "" : `: ${oneLine(note)}`}`;
+  `- [${id}] ${experiment ? "Experiment: " : ""}${oneLine(title)}${check === "due" ? " (not checked yet)" : ""}${dueAt === null ? "" : ` (comes back ${formatTime(dueAt)})`}${number === undefined ? "" : ` (for ${oneLine(number)})`}${note === null ? "" : `: ${oneLine(note)}`}`;
 
 export const numbersText = ({ kpis }: Pick<EmployeeBoard, "kpis">) => kpis.map(kpiLine).join("\n");
 

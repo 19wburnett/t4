@@ -29,8 +29,11 @@ import {
   employeeSettingsChange,
   employeeSettingsDraft,
   newKpiDraft,
-  toggleKpiCalendar,
   toggleKpiFocus,
+  toggleKpiSource,
+  workItemMark,
+  COUNTED_BY_T4,
+  kpiSourceText,
   kpiStandingText,
   type TeamMember,
   type KpiDraft,
@@ -270,7 +273,7 @@ export function EmployeeOverview({
                       <Text className="text-sm text-foreground-muted">
                         {kpiStandingText(kpi, locale, m)}
                         {kpi.focus ? ` · ${m(msg("Team focus"))}` : ""}
-                        {kpi.source === "calendar" ? ` · ${m(msg("From Google Calendar"))}` : ""}
+                        {kpiSourceText(kpi, m) === null ? "" : ` · ${kpiSourceText(kpi, m)}`}
                       </Text>
                     </View>
                   ))}
@@ -312,7 +315,9 @@ export function EmployeeOverview({
                         .map((item) => (
                           <View className="gap-2" key={item.id}>
                             <Text className="text-base font-medium text-foreground">
-                              {item.title}
+                              {[item.title, workItemMark(item, m)]
+                                .filter((part) => part !== null)
+                                .join(" · ")}
                             </Text>
                             {item.note ? (
                               <Text className="text-sm text-foreground-muted">{item.note}</Text>
@@ -486,14 +491,14 @@ function Editor(props: {
             label={(kpi.focus ? "✓ " : "") + m(msg("The whole team works towards this"))}
             onPress={() => set({ ...draft, numbers: toggleKpiFocus(draft.numbers, key) })}
           />
-          <Button
-            fullWidth
-            label={
-              (kpi.source === "calendar" ? "✓ " : "") +
-              m(msg("Count first calls with new companies from Google Calendar"))
-            }
-            onPress={() => edit(key, { kpi: toggleKpiCalendar(kpi) })}
-          />
+          {COUNTED_BY_T4.map(({ source, label }) => (
+            <Button
+              key={source}
+              fullWidth
+              label={(kpi.source === source ? "✓ " : "") + m(label)}
+              onPress={() => edit(key, { kpi: toggleKpiSource(kpi, source) })}
+            />
+          ))}
           <Button
             tone="text"
             label={m(msg("Remove"))}

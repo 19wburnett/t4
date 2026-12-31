@@ -20,7 +20,7 @@ import * as CompanyBrain from "../../../companyBrain/CompanyBrain.ts";
 import * as Team from "../../../t4/team/Team.ts";
 import * as TeamWork from "../../../t4/team/TeamWork.ts";
 import { type EmployeeRef, isSameEmployee } from "../../../t4/team/whoseWork.ts";
-import { listText, numbersText } from "../../../t4/team/workText.ts";
+import { focusLine, listText, numbersText } from "../../../t4/team/workText.ts";
 import { callersRound, callersWork, managesTeam, refuseFromOutside } from "../../callersWork.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -130,7 +130,16 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
       const records = yield* teamOf(self.companyId);
       const leads = records.some(({ id, fields }) => id === self.id && isTeamLead(fields));
       // What a stranger's email leads to stays marked, however many items later.
-      const outside = (yield* callersRound(yield* loadCaller()))?.item?.outside === true;
+      const round = yield* callersRound(yield* loadCaller());
+      const outside = round?.item?.outside === true;
+      const mine = yield* work.board(self).pipe(Effect.mapError(failure));
+      const onCall = !leads && mine.kpis.length === 0;
+      /** Their own idea, unless the owner or a teammate is asking in this turn. */
+      const from = isAttended
+        ? ("owner" as const)
+        : onCall && employees.length > 1
+          ? ("teammate" as const)
+          : ("self" as const);
 
       // All of it is checked before any of it is saved, so a corrected call does not add twice.
       const added = yield* Effect.forEach(add, (item) =>
@@ -144,23 +153,43 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
           }
           const forOther = teammate !== undefined && teammate.id !== self.id;
           const employee = forOther ? { companyId: self.companyId, id: teammate.id } : self;
+          if (!forOther && onCall && from === "self") {
+            return yield* denied(
+              "You have no number of your own, so you work on what others hand you. Put what comes next in the note of the item it belongs to, or give the idea to whoever handed you the work.",
+            );
+          }
+          const { experiment = false } = item;
+          if (experiment && (forOther || item.number === undefined || item.at === undefined)) {
+            return yield* refuse(
+              "An experiment is your own. It needs `number`, the one it should move, and `at`, when you can tell.",
+            );
+          }
+          if (experiment && !(yield* work.mayExperiment(self).pipe(Effect.mapError(failure)))) {
+            return yield* refuse(
+              "One experiment a week. Finish the one you have, or keep this idea in a note.",
+            );
+          }
+          const number =
+            item.number === undefined
+              ? undefined
+              : yield* work.numberCalled(employee, item.number).pipe(Effect.mapError(failure));
+          const start = mine.kpis.find(({ name }) => name === number);
           return {
             employee,
             work: {
               title: item.title,
-              state: item.state,
-              note: item.note,
-              dueAt: yield* checkedStep(item),
+              state: experiment ? ("later" as const) : item.state,
+              // Written down by T4, so the comparison later does not rest on memory.
+              note: experiment
+                ? `${item.note ?? ""}\nWhen it began: ${start === undefined ? number : focusLine(start)}`
+                    .trim()
+                    .slice(0, 1_000)
+                : item.note,
+              experiment,
+              dueAt: yield* checkedStep(experiment ? { ...item, state: "later" } : item),
               // What they note while the owner talks to them is what the owner asked for.
-              from: forOther
-                ? ("teammate" as const)
-                : isAttended
-                  ? ("owner" as const)
-                  : ("self" as const),
-              number:
-                item.number === undefined
-                  ? undefined
-                  : yield* work.numberCalled(employee, item.number).pipe(Effect.mapError(failure)),
+              from: forOther ? ("teammate" as const) : from,
+              number,
               outside,
               ...(item.email === undefined
                 ? {}
@@ -190,7 +219,30 @@ export const layer = McpToolAccess.toLayer(TeamToolkit, {
             step.number === undefined
               ? undefined
               : yield* work.numberCalled(item.employee, step.number).pipe(Effect.mapError(failure));
-          return { item, change: { title, state, note, dueAt, number, outside } };
+          const isVerdict = round?.kind === "check" && round.item?.id === item.id;
+          // The owner saw what was done with them there. The rest gets a second look.
+          const matters =
+            !isAttended &&
+            item.askedBy === null &&
+            (item.from === "owner" || (number ?? item.number) !== undefined);
+          return {
+            item,
+            change: {
+              title,
+              state,
+              note,
+              dueAt,
+              number,
+              outside,
+              ...(state !== "done"
+                ? {}
+                : isVerdict
+                  ? { check: "passed" as const }
+                  : matters
+                    ? { check: "due" as const }
+                    : {}),
+            },
+          };
         }),
       );
       yield* work

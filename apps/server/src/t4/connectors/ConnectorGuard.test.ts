@@ -1038,7 +1038,7 @@ describe("ConnectorGuard", () => {
         });
         yield* look;
         const asking = yield* work.add(bea, { title: "Ask Dana about Friday", from: "self" });
-        yield* work.beginRound(bea, { messageId: "round-0", itemId: asking.id });
+        yield* work.beginRound(bea, { messageId: "round-0", itemId: asking.id, kind: "work" });
         // What the owner asks for in the chat is not on the count for her own ideas.
         turn.isAttended = true;
         yield* send({ subject: "Asked for" });
@@ -1070,7 +1070,7 @@ describe("ConnectorGuard", () => {
         ]);
         yield* TestClock.adjust("1 second");
 
-        yield* work.beginRound(bea, { messageId: "round-1", itemId: list[0]!.id });
+        yield* work.beginRound(bea, { messageId: "round-1", itemId: list[0]!.id, kind: "work" });
         yield* send({ threadId: "conversation-1" });
         expect(sent).toHaveLength(3);
         // What she says in it may ask for this. Only the owner can allow it.
@@ -1091,7 +1091,7 @@ describe("ConnectorGuard", () => {
           outside: true,
         });
         yield* TestClock.adjust("1 second");
-        yield* work.beginRound(bea, { messageId: "round-2", itemId: later.id });
+        yield* work.beginRound(bea, { messageId: "round-2", itemId: later.id, kind: "work" });
         yield* send({ to: ["mallory@example.test"] });
         expect(sent).toHaveLength(3);
 

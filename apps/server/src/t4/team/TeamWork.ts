@@ -1,6 +1,7 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { CompanyBrainRecordId } from "@t3tools/contracts/companyBrain";
 import type { ConnectorId } from "@t3tools/contracts/connectors";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   DEFAULT_WORKDAY,
   type EmployeeBoard,
@@ -13,6 +14,7 @@ import {
   type EmployeeWorkState,
   TeamError,
 } from "@t3tools/contracts/team";
+import { employeeChatId, employeeWorkChatId } from "@t3tools/shared/companyTeam";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -62,6 +64,7 @@ export interface NewWork {
   readonly askedBy?: EmployeeWorkItemId | undefined;
   readonly conversation?: WorkConversation | undefined;
   readonly outside?: boolean | undefined;
+  readonly experiment?: boolean | undefined;
 }
 
 export interface WorkChange {
@@ -72,10 +75,25 @@ export interface WorkChange {
   readonly number?: string | undefined;
   /** Written in a round a stranger's email led to. Once marked, an item stays so. */
   readonly outside?: boolean | undefined;
+  /** For work that is done. Left out, nobody has to look at it. */
+  readonly check?: EmployeeWorkItem["check"] | undefined;
+}
+
+/**
+ * What T4 starts a round for: an item, a look at the day ahead, a second look at finished work, or
+ * what the day's corrections teach.
+ */
+export type RoundKind = "work" | "plan" | "check" | "learn";
+
+/** Someone works on another model until their own provider can go on. */
+export interface StandIn {
+  readonly own: ModelSelection;
+  readonly standIn: ModelSelection;
 }
 
 export interface Round {
   readonly messageId: string;
+  readonly kind: RoundKind;
   readonly item: WorkItem | null;
   /** Its provider gave up on it, for example because it was signed out. */
   readonly failed: boolean;
@@ -159,7 +177,11 @@ export class TeamWork extends Context.Service<
     readonly isStuck: (item: WorkItem) => Effect.Effect<boolean, TeamError>;
     readonly beginRound: (
       employee: EmployeeRef,
-      round: { readonly messageId: string; readonly itemId: EmployeeWorkItemId | null },
+      round: {
+        readonly messageId: string;
+        readonly itemId: EmployeeWorkItemId | null;
+        readonly kind: RoundKind;
+      },
     ) => Effect.Effect<void, TeamError>;
     /** A round that could not be sent never happened. */
     readonly forgetRound: (messageId: string) => Effect.Effect<void, TeamError>;
@@ -171,8 +193,28 @@ export class TeamWork extends Context.Service<
       employee: EmployeeRef,
       at: DateTime.Utc,
     ) => Effect.Effect<ReadonlyArray<Round>, TeamError>;
-    /** When T4 last started a round without an item, to plan. */
-    readonly lastPlannedAt: (employee: EmployeeRef) => Effect.Effect<string | null, TeamError>;
+    /** When T4 last started a round of that kind. */
+    readonly lastRoundAt: (
+      employee: EmployeeRef,
+      kind: RoundKind,
+    ) => Effect.Effect<string | null, TeamError>;
+    /** Finished work somebody else should look at, oldest first. */
+    readonly toCheck: (employee: EmployeeRef) => Effect.Effect<WorkItem | null, TeamError>;
+    /** Whether a check sent something back today. */
+    readonly wasCorrectedToday: (employee: EmployeeRef) => Effect.Effect<boolean, TeamError>;
+    /** Whether they have a number to move and nothing they are trying out, now or this week. */
+    readonly mayExperiment: (employee: EmployeeRef) => Effect.Effect<boolean, TeamError>;
+    /** Rounds today, and how many of them their provider gave up on. */
+    readonly roundsToday: (
+      companyId: ProjectId,
+    ) => Effect.Effect<{ readonly done: number; readonly failed: number }, TeamError>;
+    /** True once a day, for whoever asks first. */
+    readonly closeDay: (companyId: ProjectId) => Effect.Effect<boolean, TeamError>;
+    readonly standIn: (employee: EmployeeRef) => Effect.Effect<StandIn | null, TeamError>;
+    readonly setStandIn: (
+      employee: EmployeeRef,
+      change: StandIn | null,
+    ) => Effect.Effect<void, TeamError>;
     /** An answer in this conversation goes to them from now on. */
     readonly noteMail: (
       employee: EmployeeRef,
@@ -250,11 +292,14 @@ interface WorkRow {
   readonly people_json: string;
   readonly outside: number;
   readonly number: string | null;
+  readonly check_state: "due" | "passed" | null;
+  readonly experiment: number;
   readonly updated_at: string;
 }
 
 interface RoundRow {
   readonly message_id: string;
+  readonly kind: RoundKind;
   readonly item_id: number | null;
   readonly failed: number;
 }
@@ -269,6 +314,9 @@ interface SettingsRow {
 const Kpis = Schema.fromJsonString(EmployeeKpis);
 const Workday = Schema.fromJsonString(EmployeeWorkday);
 const People = Schema.fromJsonString(Schema.Array(Schema.String));
+const Selection = Schema.fromJsonString(ModelSelection);
+const encodeSelection = Schema.encodeEffect(Selection);
+const decodeSelection = Schema.decodeEffect(Selection);
 const encodeKpis = Schema.encodeEffect(Kpis);
 const encodeWorkday = Schema.encodeEffect(Workday);
 const encodePeople = Schema.encodeEffect(People);
@@ -299,7 +347,7 @@ const settled = (kpis: ReadonlyArray<EmployeeKpi>, before: ReadonlyArray<Employe
     } = kpi;
     return {
       ...rest,
-      ...(source === "calendar" ? { source } : {}),
+      ...(source === undefined || source === "reports" ? {} : { source }),
       ...(kpi === chosen ? { focus: true } : {}),
     };
   });
@@ -339,6 +387,8 @@ const make = Effect.gen(function* () {
       dueAt: row.due_at,
       from: row.origin,
       ...(row.number === null ? {} : { number: row.number }),
+      ...(row.check_state === null ? {} : { check: row.check_state }),
+      ...(row.experiment === 1 ? { experiment: true } : {}),
       updatedAt: row.updated_at,
       employee: refOf(row),
       askedBy: row.asked_by === null ? null : EmployeeWorkItemId.make(row.asked_by),
@@ -362,6 +412,7 @@ const make = Effect.gen(function* () {
         : yield* sql<WorkRow>`SELECT * FROM t4_employee_work WHERE id = ${round.item_id}`;
     return {
       messageId: round.message_id,
+      kind: round.kind,
       item: row === undefined ? null : yield* itemOf(row),
       failed: round.failed === 1,
     } satisfies Round;
@@ -489,12 +540,41 @@ const make = Effect.gen(function* () {
     } satisfies EmployeeKpiStanding;
   });
 
+  /**
+   * Pull requests linked to their own chats that were merged since. Looked up by id, because the
+   * list is read every few seconds.
+   */
+  const mergedSince = ({ companyId, id }: EmployeeRef, since: string) => {
+    const chats = [1, 2, 3].flatMap((generation) => {
+      const chat = employeeChatId(companyId, id, generation);
+      return [chat, employeeWorkChatId(chat)];
+    });
+    return sql<{ readonly count: number }>`
+      SELECT COUNT(DISTINCT json_extract(link.value, '$.url')) AS count
+      FROM orchestration_v2_projection_threads AS thread,
+        json_each(thread.payload_json, '$.pullRequests') AS link
+      WHERE thread.thread_id IN ${sql.in(chats)}
+        AND json_extract(link.value, '$.snapshot.state') = 'merged'
+        AND julianday(json_extract(link.value, '$.snapshot.mergedAt')) >= julianday(${since})
+    `;
+  };
+
   const standingOf = Effect.fnUntraced(function* (
     employee: EmployeeRef,
     kpi: EmployeeKpi,
     now: DateTime.Zoned,
   ) {
     if (kpi.source === "calendar") return yield* bookedOf(employee.companyId, kpi, now);
+    if (kpi.source === "pull_requests" || kpi.source === "email_answers") {
+      const since = periodStart(now, kpi.per);
+      const [row] = yield* kpi.source === "pull_requests"
+        ? mergedSince(employee, since)
+        : sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count FROM t4_employee_mail
+            WHERE ${whose(employee)} AND answered_at >= ${since}
+          `;
+      return { ...kpi, value: row?.count ?? 0, note: null } satisfies EmployeeKpiStanding;
+    }
     const reports = yield* sql<{ readonly value: number; readonly note: string }>`
       SELECT value, note FROM t4_employee_reports
       WHERE ${whose(employee)} AND kpi = ${kpi.name} AND reported_at >= ${periodStart(now, kpi.per)}
@@ -551,6 +631,9 @@ const make = Effect.gen(function* () {
         const since = DateTime.formatIso(DateTime.makeUnsafe(time - span));
         const until = DateTime.formatIso(DateTime.makeUnsafe(time + span));
         const counted = original.filter(({ source }) => source === "calendar");
+        const compared = original.filter(
+          ({ source }) => source !== "pull_requests" && source !== "email_answers",
+        );
         const booked = counted.length === 0 ? [] : yield* bookingsSince(employee.companyId, since);
         const reported = yield* sql<{
           readonly kpi: string;
@@ -569,7 +652,7 @@ const make = Effect.gen(function* () {
               .map(({ booked_at }) => ({ kpi: name, value: 1, reported_at: booked_at })),
           ),
         ];
-        const readings = original.flatMap((kpi) => {
+        const readings = compared.flatMap((kpi) => {
           if (
             !kpis.some(
               (current) =>
@@ -624,21 +707,15 @@ const make = Effect.gen(function* () {
     `;
     const [rounds] = yield* sql<{ readonly count: number }>`
       SELECT COUNT(*) AS count FROM t4_employee_rounds
-      WHERE ${whose(employee)} AND failed = 0 AND started_at >= ${periodStart(now, "day")}
+      WHERE ${whose(employee)} AND failed = 0 AND kind <> 'check'
+        AND started_at >= ${periodStart(now, "day")}
     `;
     return {
       employeeId: employee.id,
       kpis: yield* Effect.forEach(kpis, (kpi) => standingOf(employee, kpi, now)),
-      work: rows.map(({ id, title, state, note, due_at, origin, number, updated_at }) => ({
-        id: EmployeeWorkItemId.make(id),
-        title,
-        state,
-        note,
-        dueAt: due_at,
-        from: origin,
-        ...(number === null ? {} : { number }),
-        updatedAt: updated_at,
-      })),
+      work: (yield* Effect.forEach(rows, itemOf)).map(
+        ({ employee: _, askedBy: __, conversation: ___, outside: ____, ...item }) => item,
+      ),
       workday,
       roundsToday: rounds?.count ?? 0,
       instructionChanges: yield* changesOf(employee, kpis, now),
@@ -676,13 +753,13 @@ const make = Effect.gen(function* () {
         (people) => sql<WorkRow>`
           INSERT INTO t4_employee_work (
             company_id, employee_id, title, state, note, due_at, origin, asked_by,
-            connector_id, conversation_id, message_id, people_json, outside, number, created_at, updated_at
+            connector_id, conversation_id, message_id, people_json, outside, number, experiment, created_at, updated_at
           ) VALUES (
             ${employee.companyId}, ${employee.id}, ${work.title}, ${work.state ?? "now"},
             ${work.note ?? null}, ${work.dueAt ?? null}, ${work.from}, ${work.askedBy ?? null},
             ${conversation?.connectorId ?? null}, ${conversation?.conversationId ?? null},
             ${conversation?.messageId ?? null}, ${people}, ${work.outside === true ? 1 : 0},
-            ${work.number ?? null}, ${at}, ${at}
+            ${work.number ?? null}, ${work.experiment === true ? 1 : 0}, ${at}, ${at}
           ) RETURNING *
         `,
       ),
@@ -710,6 +787,7 @@ const make = Effect.gen(function* () {
       SET title = ${title}, state = ${state}, note = ${note}, due_at = ${dueAt},
         updated_at = ${getsOn ? yield* nowIso : item.updatedAt},
         number = ${number},
+        check_state = ${state === "done" ? (next.check ?? item.check ?? null) : null},
         outside = MAX(outside, ${next.outside === true ? 1 : 0})
       WHERE id = ${item.id}
     `.pipe(stored);
@@ -763,6 +841,12 @@ const make = Effect.gen(function* () {
       WHERE connector_id = ${from.connectorId} AND message_id = ${from.messageId}
     `.pipe(stored);
     if (known.length > 0) return;
+    const now = yield* nowIso;
+    yield* sql`
+      UPDATE t4_employee_mail SET answered_at = COALESCE(answered_at, ${now})
+      WHERE connector_id = ${from.connectorId} AND conversation_id = ${from.conversationId}
+        AND ${whose(employee)}
+    `.pipe(stored);
     // One that waits for the owner's answer goes on waiting. One about another conversation stays
     // apart, or whoever is in that one could be written to in this one.
     const [row] = yield* sql<WorkRow>`
@@ -816,10 +900,8 @@ const make = Effect.gen(function* () {
           ? invalid(
               `No number is called "${kpi}". ${kpis.length === 0 ? "The owner has not set any." : `There is: ${kpis.map(({ name }) => name).join("; ")}.`}`,
             )
-          : known.source === "calendar"
-            ? invalid(
-                `T4 counts "${known.name}" itself, from Google Calendar. Leave it out of your report.`,
-              )
+          : (known.source ?? "reports") !== "reports"
+            ? invalid(`T4 counts "${known.name}" itself. Leave it out of your report.`)
             : Effect.succeed({ kpi: known.name, value, note });
       });
       const at = yield* nowIso;
@@ -867,14 +949,18 @@ const make = Effect.gen(function* () {
     isStuck: Effect.fn("TeamWork.isStuck")(function* (item) {
       const [rounds] = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count FROM t4_employee_rounds
-        WHERE item_id = ${item.id} AND failed = 0 AND started_at >= ${item.updatedAt}
+        WHERE item_id = ${item.id} AND kind = 'work' AND failed = 0
+          AND started_at >= ${item.updatedAt}
       `;
       return (rounds?.count ?? 0) >= IDLE_ROUNDS;
     }, stored),
-    beginRound: Effect.fn("TeamWork.beginRound")(function* (employee, { messageId, itemId }) {
+    beginRound: Effect.fn("TeamWork.beginRound")(function* (employee, { messageId, itemId, kind }) {
       yield* sql`
-        INSERT INTO t4_employee_rounds (message_id, company_id, employee_id, item_id, started_at)
-        VALUES (${messageId}, ${employee.companyId}, ${employee.id}, ${itemId}, ${yield* nowIso})
+        INSERT INTO t4_employee_rounds (
+          message_id, company_id, employee_id, item_id, kind, started_at
+        ) VALUES (
+          ${messageId}, ${employee.companyId}, ${employee.id}, ${itemId}, ${kind}, ${yield* nowIso}
+        )
       `;
     }, stored),
     forgetRound: Effect.fn("TeamWork.forgetRound")(function* (messageId) {
@@ -907,13 +993,89 @@ const make = Effect.gen(function* () {
       `;
       return yield* Effect.forEach(rounds, roundOf);
     }, stored),
-    lastPlannedAt: Effect.fn("TeamWork.lastPlannedAt")(function* (employee) {
+    lastRoundAt: Effect.fn("TeamWork.lastRoundAt")(function* (employee, kind) {
       const [round] = yield* sql<{ readonly started_at: string }>`
         SELECT started_at FROM t4_employee_rounds
-        WHERE ${whose(employee)} AND item_id IS NULL AND failed = 0
+        WHERE ${whose(employee)} AND kind = ${kind} AND failed = 0
         ORDER BY started_at DESC LIMIT 1
       `;
       return round?.started_at ?? null;
+    }, stored),
+    toCheck: Effect.fn("TeamWork.toCheck")(function* (employee) {
+      // One that gave no verdict twice stays as it is, and shows as not checked.
+      const [row] = yield* sql<WorkRow>`
+        SELECT * FROM t4_employee_work AS item
+        WHERE ${whose(employee)} AND state = 'done' AND check_state = 'due' AND (
+          SELECT COUNT(*) FROM t4_employee_rounds
+          WHERE item_id = item.id AND kind = 'check' AND failed = 0
+            AND started_at >= item.updated_at
+        ) < ${IDLE_ROUNDS}
+        ORDER BY updated_at LIMIT 1
+      `;
+      return row === undefined ? null : yield* itemOf(row);
+    }, stored),
+    wasCorrectedToday: Effect.fn("TeamWork.wasCorrectedToday")(function* (employee) {
+      const rows = yield* sql`
+        SELECT 1 FROM t4_employee_rounds AS round
+        JOIN t4_employee_work AS item ON item.id = round.item_id
+        WHERE round.company_id = ${employee.companyId} AND round.employee_id = ${employee.id}
+          AND round.kind = 'check' AND round.failed = 0
+          AND round.started_at >= ${yield* dayStart} AND item.check_state IS NULL
+        LIMIT 1
+      `;
+      return rows.length > 0;
+    }, stored),
+    mayExperiment: Effect.fn("TeamWork.mayExperiment")(function* (employee) {
+      if ((yield* settingsOf(employee)).kpis.length === 0) return false;
+      const lastWeek = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 7 }));
+      const rows = yield* sql`
+        SELECT 1 FROM t4_employee_work
+        WHERE ${whose(employee)} AND experiment = 1
+          AND (state NOT IN ('done', 'dropped') OR created_at >= ${lastWeek})
+        LIMIT 1
+      `;
+      return rows.length === 0;
+    }, stored),
+    roundsToday: Effect.fn("TeamWork.roundsToday")(function* (companyId) {
+      const [row] = yield* sql<{ readonly count: number; readonly failed: number | null }>`
+        SELECT COUNT(*) AS count, SUM(failed) AS failed FROM t4_employee_rounds
+        WHERE company_id = ${companyId} AND started_at >= ${yield* dayStart}
+      `;
+      const failed = row?.failed ?? 0;
+      return { done: (row?.count ?? 0) - failed, failed };
+    }, stored),
+    closeDay: Effect.fn("TeamWork.closeDay")(function* (companyId) {
+      const rows = yield* sql`
+        INSERT OR IGNORE INTO t4_team_days (company_id, day)
+        VALUES (${companyId}, ${DateTime.formatIsoDate(yield* localNow)}) RETURNING day
+      `;
+      return rows.length > 0;
+    }, stored),
+    standIn: Effect.fn("TeamWork.standIn")(function* (employee) {
+      const [row] = yield* sql<{ readonly own_json: string; readonly stand_in_json: string }>`
+        SELECT own_json, stand_in_json FROM t4_employee_stand_ins WHERE ${whose(employee)}
+      `;
+      return row === undefined
+        ? null
+        : {
+            own: yield* decodeSelection(row.own_json),
+            standIn: yield* decodeSelection(row.stand_in_json),
+          };
+    }, stored),
+    setStandIn: Effect.fn("TeamWork.setStandIn")(function* (employee, change) {
+      if (change === null) {
+        yield* sql`DELETE FROM t4_employee_stand_ins WHERE ${whose(employee)}`;
+        return;
+      }
+      yield* sql`
+        INSERT INTO t4_employee_stand_ins (company_id, employee_id, own_json, stand_in_json)
+        VALUES (
+          ${employee.companyId}, ${employee.id}, ${yield* encodeSelection(change.own)},
+          ${yield* encodeSelection(change.standIn)}
+        )
+        ON CONFLICT (company_id, employee_id)
+        DO UPDATE SET own_json = excluded.own_json, stand_in_json = excluded.stand_in_json
+      `;
     }, stored),
     noteMail: Effect.fn("TeamWork.noteMail")(function* (employee, mail) {
       yield* sql`
@@ -1106,6 +1268,7 @@ const make = Effect.gen(function* () {
           yield* sql`DELETE FROM t4_employee_reports WHERE ${whose(employee)}`;
           yield* sql`DELETE FROM t4_employee_rounds WHERE ${whose(employee)}`;
           yield* sql`DELETE FROM t4_employee_mail WHERE ${whose(employee)}`;
+          yield* sql`DELETE FROM t4_employee_stand_ins WHERE ${whose(employee)}`;
         }),
       );
     }, stored),

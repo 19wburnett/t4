@@ -9,7 +9,7 @@ people.
 
 Open **Overview → Team** in the sidebar, or **Settings → Team & machines → Overview**
 on a phone. Targets met counts only KPIs with a reading this period. A dash means
-no report yet. The duty indicator counts the last successful or failed run of each
+no report yet, and **Things to refine** names it. The duty indicator counts the last successful or failed run of each
 enabled duty. Select a pencil to edit targets or use **Improve with AI** to work
 through a suggested change.
 
@@ -104,6 +104,10 @@ day that happened.
 Under the number you see which companies the calls are with. For calls booked before you
 turned this on, T4 uses the day the event was created.
 
+T4 can count two other things itself: merged pull requests linked to an employee's own chats,
+and people who answered an email they wrote. Turn on the one that fits. The employee can no longer
+report that number.
+
 Pick results, not activity. Someone measured by emails sent will send more
 emails.
 
@@ -117,8 +121,13 @@ While something on the list can be done now, T4 starts their next round by
 itself, one item at a time. What you asked for goes first, then people who wait for an
 answer, then work for the team's number and for their own. They can have up to 15 open
 items they thought of themselves. They stop when everything waits for someone else, for
-a date, or for you. When nothing can be done now and a number is not reached, they plan
-what to do next, once a day.
+a date, or for you. While a number is not reached, they start the day by planning.
+
+The rounds you allow are spread over the day, so there are some left in the afternoon. What you
+asked for, email and teammates' questions do not wait for their turn.
+
+Someone without a number who does not lead the team works on call: they do what you and
+their teammates hand them, and start nothing of their own. Give them a number to change that.
 
 These rounds run in a chat of their own, listed under **Other chats** as "Mira at
 work", so your chat with them stays readable.
@@ -131,13 +140,43 @@ work", so your chat with them stays readable.
   answer right there.
 - **You set how much.** Under **On their own**, choose how many rounds they start
   a day, how many new people they may email, and whether they work around the
-  clock or on workdays from 7 to 7. T4 starts no rounds once 85% of your plan with
-  that provider is used up, so the rest is left for you.
+  clock or on workdays from 7 to 7. Once 85% of your plan with a provider is used up,
+  their rounds move to another one, so the rest is left for you.
 
 An email from outside can start work, but it cannot decide who else hears from
 your company. In that round they may answer the people in the conversation and
 keep records. Any other email or change in a connected service waits for your OK,
 even if you let agents send without asking.
+
+## When a provider stops
+
+If a provider reaches its limit or fails, another one you are signed in to takes over: first
+Claude, Codex or Antigravity, then the rest. Your company's work goes through that provider for the
+time being. Their chat says who stands in, and they go back to their own model
+once it works again. To keep a provider out, switch it off for the company's project.
+
+Work that broke off starts again after 5, 15 and 30 minutes. They look first at what is
+already done, so nothing goes out twice. A duty that was missed because the machine was off
+is made up for if it comes back within twelve hours.
+
+At the end of each workday, whoever leads the team gets a line in their chat about what was planned,
+what did not happen, and which numbers nobody has reported.
+
+## A second look
+
+When they finish something you asked for, or something for one of their numbers, another
+model looks at it before the day goes on. It opens the evidence, and sends the work back
+with a reason if something is wrong. Under **Work** you see **Not checked yet** or
+**Checked**. These looks do not use up their rounds.
+
+## Learning
+
+- **From you.** On days when you corrected them, or a check sent work back, they end the day by
+  writing down what to do differently, in `company/skills/`. They try a new rule on a few past
+  cases first. Everyone on the team reads these files, and you can edit them.
+- **From trying.** Someone with a number tries one new idea a week, listed as an **Experiment**.
+  T4 notes where the number stood at the start. When the time is up, they keep the idea or drop it,
+  and write down why. Anything new that reaches people or costs money still needs your OK.
 
 ## A team lead
 
@@ -162,8 +201,7 @@ chat. They can also give themselves one, for a set time or for when another
 service calls, such as a form on your website.
 
 Duties run on the machine the company is on. If it was off at that time, the
-duty is skipped and the chat says so. Start it from the side panel if you still
-want it.
+duty is [made up for later](#when-a-provider-stops) if the machine is back in time.
 
 ## Memory
 

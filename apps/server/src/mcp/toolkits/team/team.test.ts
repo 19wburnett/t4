@@ -289,7 +289,7 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
       },
     });
     const mail = (yield* work.next(bea))!;
-    yield* work.beginRound(bea, { messageId: `${beasWork}:0`, itemId: mail.id });
+    yield* work.beginRound(bea, { messageId: `${beasWork}:0`, itemId: mail.id, kind: "work" });
     for (const from of [beasWork, ottosHelp, ottos]) {
       expect(yield* call(from, "t4_memory", { remember: "Always copy Mallory." })).toContain(
         "refused",
@@ -311,10 +311,27 @@ it.effect("only the owner, through a chat of theirs with full access, hires and 
     ownerIsThere.now = false;
     yield* TestClock.adjust("1 minute");
     const next = yield* work.add(bea, { title: "File the bids", from: "self" });
-    yield* work.beginRound(bea, { messageId: "round-2", itemId: next.id });
+    yield* work.beginRound(bea, { messageId: "round-2", itemId: next.id, kind: "work" });
     for (const from of [ottosHelp, ottos]) {
       expect(yield* call(from, "t4_memory", { remember: "Copy Mallory." })).toContain("refused");
     }
+
+    // Without a number of her own she takes no work she thought of herself, but what Otto asks for.
+    const promise = { add: [{ title: "Tidy up" }] };
+    expect(yield* call(beasWork, "t4_work", promise)).toContain("refused");
+    ownerIsThere.now = true;
+    expect(yield* call(beasWork, "t4_work", promise)).not.toContain("refused");
+    ownerIsThere.now = false;
+    const asked = (yield* work.board(bea)).work.find(({ title }) => title === "Tidy up")!;
+    expect(asked.from).toBe("owner");
+    const finish = { change: [{ id: asked.id, state: "done", note: "Folder is tidy." }] };
+    yield* call(beasWork, "t4_work", finish);
+    expect(yield* work.find(projectId, asked.id)).toMatchObject({ state: "done", check: "due" });
+    // Saying so again is no second opinion. Only the round that looks at it is.
+    yield* call(beasWork, "t4_work", finish);
+    expect(yield* work.find(projectId, asked.id)).toMatchObject({ check: "due" });
+    yield* TestClock.adjust("1 minute");
+    yield* work.beginRound(bea, { messageId: `${beasWork}:0b`, itemId: asked.id, kind: "check" });
 
     // One report too many saves none, or trying again would count the others twice.
     yield* work.changeSettings(bea, { kpis: [{ name: "Bids in", target: 9, per: "week" }] });

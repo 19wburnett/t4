@@ -95,6 +95,9 @@ const WorkTool = Tool.make("t4_work", {
             description: "One result.",
           }),
           ...workFields,
+          experiment: Schema.optional(Schema.Boolean).annotate({
+            description: "An idea you try until `at`, for `number`. One at a time.",
+          }),
           email: Schema.optional(
             Schema.Struct({ connectorId: ConnectorId, threadId: TrimmedNonEmptyString }),
           ),

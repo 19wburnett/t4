@@ -7773,6 +7773,24 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         "API Error: Request rejected (429) · All credentials for model claude-opus-5-5 are cooling down",
     },
     {
+      name: "503 from a gateway whose accounts are all over their limit",
+      status: 503,
+      cooldown: "",
+      seconds: 0,
+      proxy: true,
+      result:
+        "API Error: 503 auth_unavailable: no auth available (providers=claude, model=claude-opus-5-5; last upstream error: rate_limit_error: This request would exceed your account's rate limit. Please try again later.); check auth and cooldown state",
+    },
+    {
+      name: "503 from a gateway without a signed-in account is not a limit",
+      status: 503,
+      cooldown: "",
+      seconds: 0,
+      proxy: false,
+      result:
+        "API Error: 503 auth_unavailable: no auth available (providers=claude, model=claude-opus-5-5)",
+    },
+    {
       name: "429 long context credits error is not a limit",
       status: 429,
       cooldown: "",
