@@ -157,7 +157,8 @@ once it works again. To keep a provider out, switch it off for the company's pro
 
 Work that broke off starts again after 5, 15 and 30 minutes. They look first at what is
 already done, so nothing goes out twice. What you stopped yourself stays stopped, and once you
-have written to them and got an answer, T4 leaves the rest to them.
+have written to them and got an answer, T4 leaves the rest to them. What broke off more than an
+hour before T4 started, for example before an update, is not started again either.
 
 At the end of each workday, whoever leads the team gets a line in their chat about what was planned,
 what did not happen, and which numbers nobody has reported.

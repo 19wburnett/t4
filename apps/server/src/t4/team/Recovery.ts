@@ -17,6 +17,8 @@ const MINUTE_MS = 60_000;
 const LADDER_MS = [5 * MINUTE_MS, 15 * MINUTE_MS, 30 * MINUTE_MS];
 /** Older than this, a duty or a question has lost its point. */
 const TOO_LATE_MS = 12 * 60 * MINUTE_MS;
+/** What broke off longer than this before the server started, somebody has dealt with by now. */
+const BEFORE_START_MS = 60 * MINUTE_MS;
 const RUNS_BACK = 30;
 
 const BROKE_OFF =
@@ -38,17 +40,14 @@ interface BrokenOff {
 }
 
 const originalText = (text: string) =>
-  text.startsWith(BROKE_OFF) ? text.slice(BROKE_OFF.length).trim() : text;
-
-/** A duty, or whatever was asked, is the same thing however often it is tried. */
-const keyOf = ({ scheduledTaskId, text }: OrchestrationV2ConversationMessage) =>
-  scheduledTaskId === undefined ? `text:${originalText(text)}` : `duty:${scheduledTaskId}`;
+  (text.startsWith(BROKE_OFF) ? text.slice(BROKE_OFF.length) : text).trim();
 
 /** Starts work again that a provider broke off, so nobody has to write "keep going". */
 export const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const tasks = yield* ScheduledTaskService.ScheduledTaskService;
   const random = yield* SecureRandom.SecureRandom;
+  const startedAt = DateTime.toEpochMillis(yield* DateTime.now);
   /** Chats with something left to start again, and the run after which nothing changed yet. */
   const open = new Map<ThreadId, { readonly runId: RunId | null; readonly lookAt: number }>();
 
@@ -73,13 +72,36 @@ export const make = Effect.gen(function* () {
         turnItemStatuses: ["failed"],
       },
     );
+    const webhooks = new Set(
+      (yield* tasks.list()).tasks
+        .filter(({ schedule }) => schedule.type === "webhook")
+        .map(({ id }) => id),
+    );
+    /** The same thing however often it is tried. Each delivery to a webhook is one of its own. */
+    const keyOf = ({ scheduledTaskId, text }: OrchestrationV2ConversationMessage) =>
+      scheduledTaskId === undefined || webhooks.has(scheduledTaskId)
+        ? JSON.stringify([scheduledTaskId ?? null, originalText(text)])
+        : scheduledTaskId;
     const found = new Map<string, BrokenOff>();
     for (const run of runs.toSorted((one, other) => one.ordinal - other.ordinal)) {
-      const message = messages.find(({ id }) => id === run.userMessageId);
+      // "Continue where you left off" goes on with what broke off, whatever its own text says.
+      const continues =
+        run.usageLimitContinuationOfRunId ??
+        run.manualContinuationOfRunId ??
+        run.restartContinuationOfRunId;
+      const continued = [...found.values()].find((one) => one.run.id === continues);
+      const message = continued?.message ?? messages.find(({ id }) => id === run.userMessageId);
       if (message === undefined) continue;
       const key = keyOf(message);
       if (run.status !== "failed" || run.completedAt === null) {
-        if (run.status === "completed" && message.createdBy === "user") found.clear();
+        // A duty is in the owner's name too, but they did not write it.
+        if (
+          run.status === "completed" &&
+          message.createdBy === "user" &&
+          message.scheduledTaskId === undefined
+        ) {
+          found.clear();
+        }
         // Done, stopped by the owner, or still going on.
         found.delete(key);
         continue;
@@ -107,6 +129,8 @@ export const make = Effect.gen(function* () {
       // Deleted or switched off since, or about to come round by itself.
       if (duty === undefined || !duty.enabled || duty.schedule.type === "interval") return false;
       if (duty.schedule.type !== "webhook") {
+        // It runs in another chat now, and this one would never show that it did.
+        if (duty.threadId !== chat.id) return false;
         yield* tasks.runNow({ id: duty.id });
         return true;
       }
@@ -145,7 +169,13 @@ export const make = Effect.gen(function* () {
     let lookAt = Number.POSITIVE_INFINITY;
     for (const one of yield* brokenOff(chat)) {
       const wait = LADDER_MS[one.times - 1];
-      if (wait === undefined || now - one.failedAt > TOO_LATE_MS) continue;
+      if (
+        wait === undefined ||
+        now - one.failedAt > TOO_LATE_MS ||
+        one.failedAt < startedAt - BEFORE_START_MS
+      ) {
+        continue;
+      }
       // T3 waits for the limit to end by itself, as long as the chat stays with that provider.
       if (
         chat.limitRecovery?.autoResume === true &&
@@ -158,10 +188,9 @@ export const make = Effect.gen(function* () {
         lookAt = Math.min(lookAt, one.failedAt + wait);
         continue;
       }
-      if (yield* startAgain(chat, one)) {
-        open.set(chat.id, { runId: chat.latestRunId, lookAt: now + MINUTE_MS });
-        return true;
-      }
+      // Noted first: until its run shows up here, starting it once more could do it twice.
+      open.set(chat.id, { runId: chat.latestRunId, lookAt: Number.POSITIVE_INFINITY });
+      if (yield* startAgain(chat, one)) return true;
     }
     if (chat.status !== "failed" && lookAt === Number.POSITIVE_INFINITY) open.delete(chat.id);
     else open.set(chat.id, { runId: chat.latestRunId, lookAt });

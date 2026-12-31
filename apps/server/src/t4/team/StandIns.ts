@@ -60,6 +60,11 @@ export const make = Effect.gen(function* () {
   const ofOne = (instanceId: string, { companyId, id }: EmployeeRef) =>
     JSON.stringify([instanceId, companyId, id]);
 
+  const isChosenAnyway = (selection: ModelSelection, employee: EmployeeRef) => {
+    const chosen = chosenAnyway.get(ofOne("", employee));
+    return chosen !== undefined && sameModel(chosen, selection);
+  };
+
   /** Learns from how the last run in a chat ended. */
   const note = Effect.fn("StandIns.note")(function* (
     employee: EmployeeRef,
@@ -75,7 +80,8 @@ export const make = Effect.gen(function* () {
     const { runs } = yield* threads.getThreadRecords(chat.id, ["runs"], {
       runIds: [chat.latestRunId],
     });
-    const { instanceId } = (runs[0] ?? chat).modelSelection;
+    const selection = (runs[0] ?? chat).modelSelection;
+    const { instanceId } = selection;
     const keys = [instanceId, ofOne(instanceId, employee)];
     if (chat.status === "completed") {
       const startedAt = runs[0]?.startedAt ?? endedAt;
@@ -89,7 +95,7 @@ export const make = Effect.gen(function* () {
       return;
     }
     if (chat.status !== "failed") return;
-    chosenAnyway.delete(ofOne("", employee));
+    if (isChosenAnyway(selection, employee)) chosenAnyway.delete(ofOne("", employee));
     // A limit is everybody's. Anything else may only be about this chat.
     const place = chat.lastErrorClass === "usage_limit" ? keys[0]! : keys[1]!;
     const strikes = (resting.get(place)?.strikes ?? 0) + 1;
@@ -102,11 +108,6 @@ export const make = Effect.gen(function* () {
       since: DateTime.toEpochMillis(endedAt),
     });
   });
-
-  const isChosenAnyway = (selection: ModelSelection, employee: EmployeeRef) => {
-    const chosen = chosenAnyway.get(ofOne("", employee));
-    return chosen !== undefined && sameModel(chosen, selection);
-  };
 
   const canWork = (
     provider: ServerProvider | undefined,

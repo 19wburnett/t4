@@ -1246,6 +1246,7 @@ describe("work of their own", () => {
           status: "completed" | "failed" | "cancelled",
           message: object,
           failure = "usage_limit",
+          fields: object = {},
         ) {
           const at = yield* DateTime.now;
           const id = `run-${runs.length + 1}`;
@@ -1259,6 +1260,7 @@ describe("work of their own", () => {
             startedAt: at,
             completedAt: at,
             modelSelection: { modelSelection, ...chat }.modelSelection,
+            ...fields,
           });
           messages.push({ id: `${id}:message`, attachments: [], createdBy: "user", ...message });
           if (status === "failed") {
@@ -1301,7 +1303,7 @@ describe("work of their own", () => {
         // Two duties break off. Each starts again, also after the other went well.
         const [first, second] = [...tasks.values()].map(({ id, ...duty }) => {
           tasks.set(id, { ...duty, id, enabled: true });
-          return { text: duty.title, scheduledTaskId: id, createdBy: "agent" };
+          return { text: duty.title, scheduledTaskId: id };
         });
         yield* turn("failed", first!);
         yield* turn("failed", second!);
@@ -1329,6 +1331,45 @@ describe("work of their own", () => {
         yield* wait("1 hour");
         expect(ran).toHaveLength(before);
 
+        // T3 went on with it when the limit ended, so a later failure does not bring it back.
+        yield* TestClock.adjust("1 day");
+        const sentBefore = sent.length;
+        yield* turn("failed", { text: "Write to the buyers." });
+        yield* turn("completed", { text: "Continue.", createdBy: "agent" }, undefined, {
+          usageLimitContinuationOfRunId: `run-${runs.length}`,
+        });
+        yield* turn("failed", { text: "Call Elm." });
+        yield* wait("5 minutes");
+        yield* turn("completed", { text: sent.at(-1)!.text, createdBy: "agent" });
+        yield* wait("1 hour");
+        expect(sent.slice(sentBefore)).toMatchObject([
+          { text: expect.stringContaining("Call Elm.") },
+        ]);
+
+        // A duty that moved to another chat would never show here that it ran.
+        yield* TestClock.adjust("1 day");
+        const daily = tasks.get(second!.scheduledTaskId)!;
+        tasks.set(daily.id, { ...daily, threadId: null });
+        yield* turn("failed", second!);
+        yield* wait("5 minutes");
+        expect(ran).toHaveLength(before);
+        // Two forms came in, and each is answered.
+        yield* TestClock.adjust("1 day");
+        tasks.set(daily.id, { ...daily, schedule: { type: "webhook" } } as never);
+        yield* turn("failed", { ...second!, text: "Form from Ann" });
+        yield* turn("failed", { ...second!, text: "Form from Bob" });
+        yield* wait("5 minutes");
+        // Until its run shows up, nothing is started twice.
+        yield* wait("1 hour");
+        expect(sent).toHaveLength(sentBefore + 2);
+        yield* turn("completed", { ...second!, text: sent.at(-1)!.text });
+        yield* wait("1 minute");
+        expect(sent.slice(sentBefore + 1)).toMatchObject([
+          { text: expect.stringContaining("Form from Ann") },
+          { text: expect.stringContaining("Form from Bob") },
+        ]);
+        yield* turn("completed", { ...second!, text: sent.at(-1)!.text });
+
         // Put back on a model that failed her, she stays there until it fails her again.
         yield* TestClock.adjust("1 day");
         yield* turn("completed", { text: "Hello" });
@@ -1340,6 +1381,59 @@ describe("work of their own", () => {
         yield* look;
         yield* look;
         expect(chat).toMatchObject({ modelSelection });
+      }),
+    ),
+  );
+
+  it.effect("leaves alone what broke off long before the server started", () =>
+    withTeam(({ team, look, chats, ended, sent }) =>
+      Effect.gen(function* () {
+        const { threadId } = yield* team.hire({ ...bea, duties: [] });
+        const chat = chats.get(threadId)!;
+        const now = yield* DateTime.now;
+        const broke = (id: string, minutes: number) => {
+          const completedAt = DateTime.subtract(now, { minutes });
+          ended.set(threadId, {
+            runs: [
+              {
+                id,
+                ordinal: 1,
+                status: "failed",
+                rootNodeId: "root",
+                userMessageId: id,
+                completedAt,
+                modelSelection,
+              },
+            ],
+            messages: [{ id, text: `Asked in ${id}`, attachments: [], createdBy: "user" }],
+            turnItems: [
+              {
+                id: "error",
+                type: "error",
+                status: "failed",
+                runId: id,
+                nodeId: "root",
+                ordinal: 1,
+                updatedAt: completedAt,
+                failure: { class: "provider_error" },
+              },
+            ],
+          } as never);
+          Object.assign(chat, {
+            status: "failed",
+            latestRunId: id,
+            latestRunCompletedAt: completedAt,
+            lastErrorClass: "provider_error",
+          });
+        };
+        broke("old", 120);
+        yield* look;
+        expect(sent).toEqual([]);
+        broke("recent", 40);
+        // The provider rests for an hour after its second failure.
+        yield* TestClock.adjust("20 minutes");
+        yield* look;
+        expect(sent).toMatchObject([{ text: expect.stringContaining("Asked in recent") }]);
       }),
     ),
   );
