@@ -83,6 +83,7 @@ export const make = Effect.gen(function* () {
         ? JSON.stringify([scheduledTaskId ?? null, originalText(text)])
         : scheduledTaskId;
     const found = new Map<string, BrokenOff>();
+    const ofDuties = new Set<RunId>();
     for (const run of runs.toSorted((one, other) => one.ordinal - other.ordinal)) {
       // "Continue where you left off" goes on with what broke off, whatever its own text says.
       const continues =
@@ -92,6 +93,10 @@ export const make = Effect.gen(function* () {
       const continued = [...found.values()].find((one) => one.run.id === continues);
       const message = continued?.message ?? messages.find(({ id }) => id === run.userMessageId);
       if (message === undefined) continue;
+      const isOfDuty =
+        message.scheduledTaskId !== undefined ||
+        (continues !== undefined && ofDuties.has(continues));
+      if (isOfDuty) ofDuties.add(run.id);
       const key = keyOf(message);
       if (run.status !== "failed" || run.completedAt === null) {
         // A duty is in the owner's name too, but they did not write it.
@@ -111,6 +116,8 @@ export const make = Effect.gen(function* () {
         found.delete(key);
         continue;
       }
+      // A bare "continue" of a duty would go on in the main conversation, with other work.
+      if (isOfDuty && message.scheduledTaskId === undefined) continue;
       const failedAt = DateTime.toEpochMillis(run.completedAt);
       const before = found.get(key);
       // Yesterday's failures of a daily duty say nothing about today's.
@@ -131,6 +138,9 @@ export const make = Effect.gen(function* () {
       if (duty.schedule.type !== "webhook") {
         // It runs in another chat now, and this one would never show that it did.
         if (duty.threadId !== chat.id) return false;
+        // The owner moved it to later today, and then it runs by itself.
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        if (duty.nextRunAt !== null && Date.parse(duty.nextRunAt) - now < TOO_LATE_MS) return false;
         yield* tasks.runNow({ id: duty.id });
         return true;
       }

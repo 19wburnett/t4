@@ -308,7 +308,7 @@ const withTeam = <A, E>(
                   ? Effect.fail(new ScheduledTaskError({ message: "No." }))
                   : Effect.sync(() => {
                       const id = ScheduledTaskId.make(`task-${tasks.size + 1}`);
-                      const task = { ...input, id } as unknown as ScheduledTask;
+                      const task = { nextRunAt: null, ...input, id } as unknown as ScheduledTask;
                       tasks.set(id, task);
                       return { task };
                     }),
@@ -1346,9 +1346,26 @@ describe("work of their own", () => {
           { text: expect.stringContaining("Call Elm.") },
         ]);
 
-        // A duty that moved to another chat would never show here that it ran.
+        // A restart cut a duty short and T3 went on with it: its "continue" means nothing elsewhere.
+        yield* TestClock.adjust("1 day");
+        yield* turn("cancelled", second!);
+        yield* turn("failed", { text: "Continue.", createdBy: "agent" }, undefined, {
+          restartContinuationOfRunId: `run-${runs.length}`,
+        });
+        yield* wait("5 minutes");
+        expect(sent).toHaveLength(sentBefore + 1);
+
+        // Moved to later today, a duty runs by itself then.
         yield* TestClock.adjust("1 day");
         const daily = tasks.get(second!.scheduledTaskId)!;
+        const inThreeHours = DateTime.add(yield* DateTime.now, { hours: 3 });
+        tasks.set(daily.id, { ...daily, nextRunAt: DateTime.formatIso(inThreeHours) } as never);
+        yield* turn("failed", second!);
+        yield* wait("5 minutes");
+        expect(ran).toHaveLength(before);
+
+        // A duty that moved to another chat would never show here that it ran.
+        yield* TestClock.adjust("1 day");
         tasks.set(daily.id, { ...daily, threadId: null });
         yield* turn("failed", second!);
         yield* wait("5 minutes");
