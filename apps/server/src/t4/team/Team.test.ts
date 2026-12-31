@@ -1387,6 +1387,29 @@ describe("work of their own", () => {
         ]);
         yield* turn("completed", { ...second!, text: sent.at(-1)!.text });
 
+        // A duty that went well right after hides the failure in the chat's status, not in its history.
+        yield* TestClock.adjust("1 day");
+        yield* look;
+        tasks.set(daily.id, { ...daily, nextRunAt: null });
+        const ranBefore = ran.length;
+        yield* turn("failed", second!);
+        yield* turn("completed", first!);
+        yield* wait("5 minutes");
+        expect(ran.slice(ranBefore)).toEqual(["Daily report"]);
+        // What the owner says while another duty is going on settles it just the same.
+        yield* TestClock.adjust("1 day");
+        yield* turn("failed", second!);
+        yield* turn("completed", first!);
+        messages.push({
+          id: "steer",
+          runId: `run-${runs.length}`,
+          text: "No report today.",
+          attachments: [],
+          createdBy: "user",
+        });
+        yield* wait("1 hour");
+        expect(ran).toHaveLength(ranBefore + 1);
+
         // Put back on a model that failed her, she stays there until it fails her again.
         yield* TestClock.adjust("1 day");
         yield* turn("completed", { text: "Hello" });
